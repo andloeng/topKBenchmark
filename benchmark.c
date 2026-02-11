@@ -5,6 +5,8 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+//For fun including openmp
+#include <omp.h>
 
 typedef double real_t;
 #define __REAL_MAX__ __DBL_MAX__
@@ -48,50 +50,85 @@ void freeMemory( traj_t** trajLists, int lengths[], int num ) {
 }
 
 //Distance function between points
-real_t d(point_t* p1, point_t* p2) {
-    //Return Euclidean distance
-    return sqrt( pow(p2->lat - p1->lat ,2) + pow(p2->lon - p1->lon,2) );
+static inline real_t d(const point_t* p1, const point_t* p2) {
+    //Return squared Euclidean distance
+    real_t dx = p2->lat - p1->lat;
+    real_t dy = p2->lon - p1->lon;
+    return (dx*dx + dy*dy);
 }
 
 //Takes in trajectory pointer traj1 and traj2
 real_t DTWDist(traj_t* s, traj_t* t, int w) {
     int n = s->length;
     int m = t->length;
-    real_t distance;
+    // real_t distance;
 
     
     //Adapt window size if needed
     w = max(w, abs(n-m));
 
-    real_t* DTW = malloc((n+1)*(m+1)*sizeof(real_t));
-    if(DTW==NULL) {
+    real_t* prev = malloc((m+1)*sizeof(real_t));
+    real_t* curr = malloc((m+1)*sizeof(real_t));
+    if(prev==NULL || curr==NULL) {
         perror("Could not allocate memory to DTW");
         exit(EXIT_FAILURE);
     }
-    
-    for(int i=0; i<(n+1)*(m+1); i++) {
-        DTW[i] = __REAL_MAX__;
+
+    // real_t* DTW = malloc((n+1)*(m+1)*sizeof(real_t));
+    // if(DTW==NULL) {
+    //     perror("Could not allocate memory to DTW");
+    //     exit(EXIT_FAILURE);
+    // }
+    for(int j=0; j<=m; j++) {
+        prev[j] = __REAL_MAX__;
     }
-    DTW(0,0) = 0;
+    prev[0] = 0;
     for(int i=1; i<=n; i++) {
-        for(int j=max(1,i-w); j<=min(m,i+w); j++) {
-            DTW(i,j) = 0;
+        curr[0] = __REAL_MAX__;
+
+        int j_start = max(1, i-w);
+        int j_end = min(m, i+w);
+        for(int j=1; j<=m; j++) {
+            curr[j] = __REAL_MAX__;
         }
+
+        for(int j=j_start; j<=j_end; j++) {
+            real_t cost = d(&s->points[i-1], &t->points[j-1]);
+            curr[j] = cost + min(
+                min(prev[j], curr[j-1]),
+                prev[j-1]
+            );
+        }
+        real_t *tmp = prev;
+        prev = curr;
+        curr = tmp;
     }
+    // for(int i=0; i<(n+1)*(m+1); i++) {
+    //     DTW[i] = __REAL_MAX__;
+    // }
+    // DTW(0,0) = 0;
+    // for(int i=1; i<=n; i++) {
+    //     for(int j=max(1,i-w); j<=min(m,i+w); j++) {
+    //         DTW(i,j) = 0;
+    //     }
+    // }
 
 
     //Find distance
-    real_t cost;
-    for(int i=1; i<=n; i++) {
-        for(int j=max(1,i-w); j<=min(m,i+w); j++) {
-            cost = d(&s->points[i-1], &t->points[j-1]);
-            // cost calculation        insertion   deletion     match
-            DTW(i,j) = cost + min( min(DTW(i-1,j), DTW(i,j-1)), DTW(i-1,j-1) );
-        }
-    }
+    // real_t cost;
+    // for(int i=1; i<=n; i++) {
+    //     for(int j=max(1,i-w); j<=min(m,i+w); j++) {
+    //         cost = d(&s->points[i-1], &t->points[j-1]);
+    //         // cost calculation        insertion   deletion     match
+    //         DTW(i,j) = cost + min( min(DTW(i-1,j), DTW(i,j-1)), DTW(i-1,j-1) );
+    //     }
+    // }
 
-    distance = DTW(n,m);
-    free(DTW);
+    // distance = DTW(n,m);
+    // free(DTW);
+    real_t distance = prev[m];
+    free(prev);
+    free(curr);
 
     return distance;
 }
@@ -248,7 +285,7 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
         perror("Failed to reallocate memory for trajectories");
         exit(EXIT_FAILURE);
     }
-    printTraj(&output[0]);
+    // printTraj(&output[0]);
     fclose(input);
     return output;
 }
@@ -283,13 +320,16 @@ int main() {
     // }
 
     trajectories = readCsv(&trajFile, trajectories, &trajCount);
+    printf("Loaded trajectories\n");
     queries = readCsv(&queryFile, queries, &queryCount);
+    printf("Loaded query trajectories\n");
 
-    printTraj(&trajectories[1180]);
-    for(size_t i=0; i<1; i++) {
-        // printf("traj=%d, dtw=%lf\n",trajectories[i].traj, DTWDist(&trajectories[i], &queries[0],2));
-        for(size_t j=0; j<1000; j++) {
-            DTWDist(&trajectories[j],&queries[i],2);
+    // printTraj(&trajectories[1180]);
+    // #pragma omp parallel for
+    for(size_t i=0; i<queryCount; i++) {
+        for(size_t j=0; j<trajCount; j++) {
+            // printf("traj=%d, dtw=%lf\n",trajectories[j].traj, DTWDist(&trajectories[j], &queries[0],50));
+            DTWDist(&trajectories[j],&queries[i],50);
         }
         printf("Computed all similarities for query %ld\n", i);
     }

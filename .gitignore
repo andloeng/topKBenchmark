@@ -3,3 +3,4 @@ asan
 benchmark
 test
 no_alias
+parallel
