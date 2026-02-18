@@ -36,7 +36,8 @@ typedef struct {
 } trajRank_t;
 // real_t* DTW = NULL;
 
-
+//TODO remove
+size_t overallPruned = 0;
 
 static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
     //Loop through all given arrays
@@ -250,6 +251,9 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
             if(p->traj!=-1) {
                 p++;
             }
+            else {
+                free(p->points);
+            }
 
             //Dynamically expand traj array if too little space
             if(p == end) {
@@ -294,20 +298,23 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
 }
 
 static void interpolate(traj_t *t, int newLength, traj_t *newTraj) {
-    point_t *start = &t->points[0];
-    point_t *end = &t->points[(t->length)-1];
-    point_t *newPoints = malloc(newLength*sizeof(point_t));
-    if(newPoints==NULL) {
-        perror("Failed to initialize memory for point interpolation");
-        exit(EXIT_FAILURE);
-    }
+    // point_t *start = &t->points[0];
+    // point_t *end = &t->points[(t->length)-1];
+    // point_t *newPoints = malloc(newLength*sizeof(point_t));
+    // if(newPoints==NULL) {
+    //     perror("Failed to initialize memory for point interpolation");
+    //     exit(EXIT_FAILURE);
+    // }
 
-    newTraj->points[0] = *start;
-    newTraj->points[newLength-1] = *end;
+    // newTraj->points[0] = *start;
+    // newTraj->points[newLength-1] = *end;
 
-    while(newTraj->length < newLength) {
+    // while(newTraj->length < newLength) {
         
-    }
+    // }
+    int length = newLength - t->length;
+    newTraj->length = length;
+    return;
 }
 
 static int findIndexOfMax(real_t *arr, int length) {
@@ -333,9 +340,12 @@ static int trajRankComp(const void *a, const void *b) {
 //when comparing with Lower we need to know if either coordinate is lower than L
 //probably calls for comparison that isn't compatible with qsort (though that probably doesn't matter)
 
-static inline int pointCompare(const point_t *a, const point_t *b) {
-    //TODO Change, done for testing
-    return a->lat - b->lat;
+static inline int pointLargerThan(const point_t *a, const point_t *b) {
+    return ((a->lat - b->lat) > 0) || ((a->lon - b->lon) > 0);
+}
+
+static inline int pointSmallerThan(const point_t *a, const point_t *b) {
+    return ((a->lat - b->lat) < 0) || ((a->lon - b->lon) < 0);
 }
 
 static real_t findMax(real_t *arr, int length) {
@@ -347,18 +357,50 @@ static real_t findMax(real_t *arr, int length) {
 }
 
 //TODO Implement calculation of Upper bound
-static point_t *keoghUpper(point_t *buffer, real_t r) {
-    //TODO Change, done for testing
-    real_t s = r*r;
-    printf("%lf",s);
+static point_t *keoghUpper(traj_t *query, point_t *buffer, real_t r) {
+    int length = query->length;
+    real_t latMax = -91;
+    real_t lonMax = -181;
+    //Loop through query
+    for(int i=0; i<length; i++) {
+        point_t p = {0,0,0,{},""};
+
+        //Find max lat and lon within i-r:i+r
+        for(int j=max(i-r,0); j<min(i+r,length); j++) {
+            latMax = max(latMax,query->points[j].lat);
+            lonMax = max(lonMax,query->points[j].lon);
+        }
+        p.lat = latMax;
+        p.lon = lonMax;
+        buffer[i] = p;
+        //Reset temp maxiumums
+        latMax = -91;
+        lonMax = -181;
+    }
     return buffer;
 }
 
 //TODO Implement calculation of Lower bound
-static point_t *keoghLower(point_t *buffer, real_t r) {
-    //TODO Change, done for testing
-    real_t s = r*r;
-    printf("%lf",s);
+static point_t *keoghLower(traj_t *query, point_t *buffer, real_t r) {
+    int length = query->length;
+    real_t latMin = -91;
+    real_t lonMin = -181;
+    //Loop through query
+    for(int i=0; i<length; i++) {
+        point_t p = {0,0,0,{},""};
+
+        //Find max lat and lon within i-r:i+r
+        for(int j=max(i-r,0); j<min(i+r,length); j++) {
+            latMin = min(latMin,query->points[j].lat);
+            lonMin = min(lonMin,query->points[j].lon);
+        }
+        p.lat = latMin;
+        p.lon = lonMin;
+        buffer[i] = p;
+        //Reset temp maxiumums
+        latMin = -91;
+        lonMin = -181;
+    }
     return buffer;
 }
 
@@ -367,16 +409,14 @@ real_t LB_Keogh(traj_t *query, traj_t *candidate, point_t *U, point_t *L) {
     int length = query->length;
     real_t runningSum = 0;
 
-    //TODO This needs to be changed, changing the length of the query mid processing is unacceptable, 
-    //as it would require re-caclulcating the Upper and Lower bounds
-    //candidate needs to adapt, no matter which is longer
+    //TODO Currently if query longer, candidate is interpolated, but if candidate
+    //is longer then we end up truncating (we only iterate on query-length below)
+    //might be an idea to do something special/smarter than truncation, but it may 
+    //have ill effects on runtime idk
     if(query->length > candidate->length) {
+        length = candidate->length;
         interpolate(candidate,query->length, &interpolated);
-        candidate = &interpolated;
-    }
-    else if (candidate->length > query->length){
-        interpolate(query,candidate->length, &interpolated);
-        query = &interpolated;
+        // candidate = &interpolated;
     }
 
     //Standard Keogh
@@ -384,13 +424,13 @@ real_t LB_Keogh(traj_t *query, traj_t *candidate, point_t *U, point_t *L) {
         //Adding distance directly from d() to runningSum as d() returns square Euclidean distance
 
         //If candidate point greater than Upper
-        if(pointCompare(&candidate->points[i], &U[i]) > 0) {
+        if(pointLargerThan(&candidate->points[i], &U[i])) {
             runningSum += d(&candidate->points[i],&U[i]);
             continue;
         }
 
         //If candidate point less than Lower
-        if(pointCompare(&candidate->points[i], &L[i]) < 0) {
+        if(pointSmallerThan(&candidate->points[i], &L[i])) {
             runningSum += d(&candidate->points[i],&L[i]);
             continue;
         }
@@ -414,8 +454,8 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
         perror("Failed to allocate memory for Keogh bounds");
         exit(EXIT_FAILURE);
     }
-    U = keoghUpper(U, 2);
-    L = keoghLower(L, 2);
+    U = keoghUpper(query ,U, 2);
+    L = keoghLower(query, L, 2);
 
     //Initialize buffers
     real_t *distBuffer = malloc(K*sizeof(real_t));
@@ -428,14 +468,14 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
         distBuffer[i] = __REAL_MAX__;
     }
     // printTraj(&trajectories[1180]);
-    
+    int pruned = 0;
     for(size_t j=0; j<trajCount; j++) {
         // printf("traj=%d, dtw=%lf\n",trajectories[j].traj, DTWDist(&trajectories[j], &queries[0],50));
 
         //Check current candidate with Keogh
         //TODO Uncommend Keogh, commented for testing
-        // candDist = LB_Keogh(query, &trajectories[j], U, L);
-        // if(candDist > currMax) { continue; }
+        candDist = LB_Keogh(query, &trajectories[j], U, L);
+        if(candDist > currMax) { pruned++;continue; }
 
         //If not pruned, calculate distance
         candDist = DTWDist(&trajectories[j],query,50);
@@ -450,6 +490,8 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
         currMax = findMax(distBuffer,K);
         currMaxIdx = findIndexOfMax(distBuffer,K);
     }
+    overallPruned += (size_t)pruned;
+    // printf("Pruned %d out of %ld\n", pruned,trajCount);
         
     // printf("%lf",DTWDist(&trajectories[1080], &queries[0], 2));
 
@@ -462,6 +504,8 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
     }
     free(distBuffer);
     free(trajIdBuffer);
+    free(U);
+    free(L);
     qsort(buffer,K,sizeof(trajRank_t),trajRankComp);
     //Add rankings
     for(int i = 0; i<K; i++) { buffer[i].rank = i+1; }
@@ -509,13 +553,14 @@ int main() {
         buffer = topKSearch(trajectories,trajCount,&queries[i],10,buffer);
         printf("Computed all similarities for query %ld\n", i);
 
-        //TODO Save the k-matches somehow
-        printTraj(&queries[i]);
-        for(int j=0; j<10; j++) {
-            printf("rank=%d, dist=%lf", buffer[j].rank, buffer[j].dist);
-            printTraj(buffer[j].traj);
-        }
+        // TODO Save the k-matches somehow
+        // printTraj(&queries[i]);
+        // for(int j=0; j<10; j++) {
+        //     printf("rank=%d, dist=%lf", buffer[j].rank, buffer[j].dist);
+        //     printTraj(buffer[j].traj);
+        // }
     }
+    printf("Overall prune-ratio: %lf",((real_t)overallPruned/(1*trajCount)));
 
     //Free the memory
     traj_t* toFree[] = {trajectories, queries};
@@ -525,3 +570,14 @@ int main() {
 
     return 0;
 }
+//Correct top10 output for traj=1417
+//10915
+//1417
+//1449
+//1439
+//1515
+//1465
+//1394
+//8520
+//8528
+//8521
