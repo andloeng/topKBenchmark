@@ -17,19 +17,19 @@ typedef double real_t;
 #define min(a,b) ((a) < (b) ? (a) : (b))
 #define DTW(i,j) DTW[(i)*(m+1)+(j)]
 
-typedef struct {
+typedef struct point_t{
     int traj;
     real_t lat;
     real_t lon;
     struct timespec ts;
     char mode[10];
 } point_t;
-typedef struct {
+typedef struct traj_t{
     int traj;
     point_t *points;
     int length;
 } traj_t;
-typedef struct {
+typedef struct trajRank_t{
     traj_t* traj;
     real_t dist;
     int rank;
@@ -298,22 +298,68 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
 }
 
 static void interpolate(traj_t *t, int newLength, traj_t *newTraj) {
-    // point_t *start = &t->points[0];
-    // point_t *end = &t->points[(t->length)-1];
-    // point_t *newPoints = malloc(newLength*sizeof(point_t));
-    // if(newPoints==NULL) {
-    //     perror("Failed to initialize memory for point interpolation");
-    //     exit(EXIT_FAILURE);
-    // }
+    //IDEA FOR HOW THIS COULD WORK:
+    //Dividie existing points along new list of points (give them indices so they spread evenly)
+    //Any empty indices after that is where we need to interpolate points
+    //From there standard interpolation (though needs to be able to handle more than just single point gaps)
+    int gaps = t->length - 1; //fence post problem
+    int pointDiff = newLength - t->length;
+    point_t *newPoints = malloc(newLength*sizeof(point_t));
+    if(newPoints == NULL) {
+        perror("Failed to allocate memory for interpolation");
+        exit(EXIT_FAILURE);
+    }
 
-    // newTraj->points[0] = *start;
-    // newTraj->points[newLength-1] = *end;
+    real_t pointsPerGap = (real_t)pointDiff / gaps;
 
-    // while(newTraj->length < newLength) {
-        
-    // }
-    int length = newLength - t->length;
-    newTraj->length = length;
+    //Integer division for the number of points that always need to be interpolated
+    int minPointsPerGap = pointDiff / gaps;
+    real_t frac = pointsPerGap - minPointsPerGap;
+    
+    //Variables used in inteprolation loop
+    // int counter = 0;
+    int realPointIdx = 0;
+    real_t fracSum = 0;
+    //Add starting point from original trajectory
+    point_t left;
+    point_t right;
+
+    // printf("pointsPerGap=%lf, minPointsPerGap=%d, frac=%lf\n",pointsPerGap,minPointsPerGap,frac);
+    for(int i=0; i<gaps; i++) {
+
+        //fracSum should never exceed a value of 1.99, so cast to int for whole part is safe
+        fracSum += frac;
+        int gapPoints = minPointsPerGap + (int)fracSum;
+
+        //Subtract whole part from fracSum to restart counting
+        fracSum -= (int)fracSum;
+        //As gaps = t->length - 1, that means i <= t->length -2, so indexing of i+1 is always within address range
+        left = t->points[i];
+        right = t->points[i+1];
+
+        //Add left point
+        newPoints[realPointIdx] = left;
+        // counter++;
+
+        //Add the interpolated points
+        real_t latDiff = (right.lat - left.lat) / (gapPoints+1);
+        real_t lonDiff = (right.lon - left.lon) / (gapPoints+1);
+        for(int j=0; j<gapPoints; j++) {
+            //Interpolates lat and lon evenly between left and right original points
+            point_t p = {0,left.lat+(j+1)*latDiff,left.lon+(j+1)*lonDiff,{},""};
+            newPoints[realPointIdx+j+1] = p;
+            // counter++;
+        }
+        newPoints[realPointIdx+gapPoints+1] = right;
+
+        realPointIdx += gapPoints+1;
+    }
+    //Counter increment for last point
+    // counter++;
+    newTraj->points = newPoints;
+    newTraj->length = newLength;
+    newTraj->traj = t->traj;
+    
     return;
 }
 
@@ -403,42 +449,61 @@ static point_t *keoghLower(traj_t *query, point_t *buffer, real_t r) {
     }
     return buffer;
 }
+//TODO Currently if query longer, candidate is interpolated, but if candidate
+//is longer then we end up truncating (we only iterate on query-length below)
+//might be an idea to do something special/smarter than truncation, but it may 
+//have ill effects on runtime idk
 
 real_t LB_Keogh(traj_t *query, traj_t *candidate, point_t *U, point_t *L) {
     traj_t interpolated = {0,NULL,0};
     int length = query->length;
     real_t runningSum = 0;
 
-    //TODO Currently if query longer, candidate is interpolated, but if candidate
-    //is longer then we end up truncating (we only iterate on query-length below)
-    //might be an idea to do something special/smarter than truncation, but it may 
-    //have ill effects on runtime idk
     if(query->length > candidate->length) {
-        length = candidate->length;
         interpolate(candidate,query->length, &interpolated);
-        // candidate = &interpolated;
+        candidate = &interpolated;
     }
 
     //Standard Keogh
+    real_t diff;
     for(int i=0; i<length; i++) {
         //Adding distance directly from d() to runningSum as d() returns square Euclidean distance
 
-        //If candidate point greater than Upper
-        if(pointLargerThan(&candidate->points[i], &U[i])) {
-            runningSum += d(&candidate->points[i],&U[i]);
-            continue;
+        if(candidate->points[i].lat > U[i].lat) {
+            diff = candidate->points[i].lat - U[i].lat;
+            runningSum += diff*diff;
         }
 
-        //If candidate point less than Lower
-        if(pointSmallerThan(&candidate->points[i], &L[i])) {
-            runningSum += d(&candidate->points[i],&L[i]);
-            continue;
+        if(candidate->points[i].lon > U[i].lon) {
+            diff = candidate->points[i].lon - U[i].lon;
+            runningSum += diff*diff;
         }
+
+        if(candidate->points[i].lat < L[i].lat) {
+            diff = candidate->points[i].lat - L[i].lat;
+            runningSum += diff*diff;
+        }
+
+        if(candidate->points[i].lon < L[i].lon) {
+            diff = candidate->points[i].lon - L[i].lon;
+            runningSum += diff*diff;
+        }
+        // //If candidate point greater than Upper
+        // if(pointLargerThan(&candidate->points[i], &U[i])) {
+        //     runningSum += d(&candidate->points[i],&U[i]);
+        //     continue;
+        // }
+
+        // //If candidate point less than Lower
+        // if(pointSmallerThan(&candidate->points[i], &L[i])) {
+        //     runningSum += d(&candidate->points[i],&L[i]);
+        //     continue;
+        // }
     }
 
     free(interpolated.points);
     //TODO Does this need sqrt? Or is square sufficient?
-    return sqrt(runningSum);
+    return runningSum;
 }
 
 trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, int K, trajRank_t *buffer) {
@@ -454,8 +519,8 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
         perror("Failed to allocate memory for Keogh bounds");
         exit(EXIT_FAILURE);
     }
-    U = keoghUpper(query ,U, 2);
-    L = keoghLower(query, L, 2);
+    U = keoghUpper(query ,U, 50);
+    L = keoghLower(query, L, 50);
 
     //Initialize buffers
     real_t *distBuffer = malloc(K*sizeof(real_t));
@@ -515,6 +580,7 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
 int main() {
     traj_t *trajectories;
     traj_t *queries;
+    int K = 10;
     //Initial trajectory-count
     //TODO adjust traj_count when using lots of data, using low number for testing
     size_t trajCount = 2;
@@ -545,22 +611,22 @@ int main() {
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
 
-    trajRank_t *buffer = malloc(10*sizeof(trajRank_t));
+    trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
 
     //TODO Change queryCount to the actual number, using 1 for testing purposes
-    // #pragma omp parallel for
-    for(size_t i=0; i<1; i++) {
-        buffer = topKSearch(trajectories,trajCount,&queries[i],10,buffer);
+    #pragma omp parallel for
+    for(size_t i=0; i<queryCount; i++) {
+        buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
         printf("Computed all similarities for query %ld\n", i);
 
         // TODO Save the k-matches somehow
         // printTraj(&queries[i]);
-        // for(int j=0; j<10; j++) {
+        // for(int j=0; j<K; j++) {
         //     printf("rank=%d, dist=%lf", buffer[j].rank, buffer[j].dist);
         //     printTraj(buffer[j].traj);
         // }
     }
-    printf("Overall prune-ratio: %lf",((real_t)overallPruned/(1*trajCount)));
+    printf("Overall prune-ratio: %lf",((real_t)overallPruned/(queryCount*trajCount)));
 
     //Free the memory
     traj_t* toFree[] = {trajectories, queries};
