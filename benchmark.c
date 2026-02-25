@@ -346,6 +346,64 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
     return output;
 }
 
+//Perpendicular Euclidean Distance
+// p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
+real_t ped(point_t p, point_t a1, point_t a2) {
+
+}
+
+//Synchronized Euclidean Distance
+// p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
+real_t sed(point_t p, point_t a1, point_t a2) {
+
+}
+
+traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
+
+    //Initial capacity for point list, dynamically increased in loop
+    int cap = 10;
+    res->points = realloc(res->points,sizeof(point_t)*cap);
+    if(res->points == NULL) {
+        perror("Failed to allocate memory for trajectory compression");
+        exit(EXIT_FAILURE);
+    }
+
+    //Includes every nth point in new trajectory
+    int j=0;
+    for(int i=0; i<t->length; i+=n) {
+
+        //Realloc more memory if not enough space for point
+        if(res->length +1 > cap) {
+            cap *= 2;
+            res->points = realloc(res->points,sizeof(point_t)*cap);
+            if(res->points == NULL) {
+                perror("Failed to allocate memory for trajectory compression");
+                exit(EXIT_FAILURE);
+            }
+        }
+        //Insert point, update length
+        res->points[j] = t->points[i];
+        res->length++;
+
+        j++;
+    }
+    //Shrink memory if overuse
+    res->points = realloc(res->points,sizeof(point_t)*res->length);
+    if(res->points == NULL) {
+        perror("Failed to shrink memory post compression");
+        exit(EXIT_FAILURE);
+    }
+    return res;
+}
+
+traj_t *compressDPHull(traj_t *t, real_t epsilon) {
+    return t;
+}
+
+traj_t *compressTDTR(traj_t *t, real_t epsilon) {
+    return t;
+}
+
 static void interpolate(traj_t *t, int newLength, traj_t *newTraj) {
     //IDEA FOR HOW THIS COULD WORK:
     //Dividie existing points along new list of points (give them indices so they spread evenly)
