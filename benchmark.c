@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+#include <sys/stat.h>
 //For fun including openmp
 #include <omp.h>
 
@@ -180,6 +181,54 @@ void printTraj(traj_t *traj) {
     for(int i=0; i<10; i++) {
         printPoint(&traj->points[i]);
     }
+}
+int saveTrajToCsv(traj_t *traj, char *filename) {
+    FILE *output = fopen(filename,"w");
+    if(output==NULL) {
+        return 1;
+    }
+
+    //Write header
+    fputs("traj,lat,lon,timestamp,mode\n", output);
+
+    for(int i=0; i<traj->length; i++) {
+        fprintf(
+            output,
+            "%d,%lf,%lf,%ld,%s\n",
+            traj->traj,
+            traj->points[i].lat,
+            traj->points[i].lon,
+            traj->points[i].ts.tv_sec,
+            traj->points[i].mode);
+    }
+
+    fclose(output);
+    return 0;
+}
+void saveResults(trajRank_t **results, int resultCount, char *directory){
+    mkdir(directory,0755);
+    trajRank_t *res = *results;
+    char filename[sizeof(directory)+20];
+
+    sprintf(filename,"%s/ranks.csv",directory);
+
+    FILE *rankFile = fopen(filename,"w");
+    if(rankFile==NULL) {
+        perror("Failed to open rankfile");
+        exit(EXIT_FAILURE);
+    }
+    for(int i=0; i<resultCount; i++) {
+        fprintf(rankFile,"traj=%d, rank=%d, dist=%lf\n",res[i].traj->traj, res[i].rank, res[i].dist);
+    }
+    fclose(rankFile);
+
+
+    for(int i=0; i<resultCount; i++) {
+        char trajName[sizeof(directory)+15];
+        sprintf(trajName,"%s/%d.csv",directory,res[i].traj->traj);
+        saveTrajToCsv(res[i].traj,trajName);
+    }
+
 }
 traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
     //Pointers for memory control
@@ -458,10 +507,25 @@ real_t LB_Keogh(traj_t *query, traj_t *candidate, point_t *U, point_t *L) {
     traj_t interpolated = {0,NULL,0};
     int length = query->length;
     real_t runningSum = 0;
+    int qInterpolated = 0;
 
     if(query->length > candidate->length) {
         interpolate(candidate,query->length, &interpolated);
         candidate = &interpolated;
+    }
+    if(query->length < candidate->length) {
+        interpolate(query,candidate->length,&interpolated);
+        query = &interpolated;
+        length = query->length;
+        qInterpolated = 1;
+        U = malloc(length*sizeof(point_t));
+        L = malloc(length*sizeof(point_t));
+        if(U == NULL || L == NULL) {
+            perror("Failed to reallocate memory to keogh bounds");
+            exit(EXIT_FAILURE);
+        }
+        U = keoghUpper(query,U,50);
+        L = keoghLower(query,L,50);
     }
 
     //Standard Keogh
@@ -502,6 +566,10 @@ real_t LB_Keogh(traj_t *query, traj_t *candidate, point_t *U, point_t *L) {
     }
 
     free(interpolated.points);
+    if(qInterpolated) {
+        free(U);
+        free(L);
+    }
     //TODO Does this need sqrt? Or is square sufficient?
     return runningSum;
 }
@@ -610,29 +678,36 @@ int main() {
     printf("Loaded trajectories\n");
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
+    #pragma omp parallel 
+    {
 
-    trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
+        trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
+        #pragma omp for
+        for(size_t i=0; i<queryCount; i++) {
+            char outputDir[sizeof("topKData/")+5];
+            buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
+            printf("Computed all similarities for query %ld\n", i);
+    
+            // TODO Save the k-matches somehow
+            // printTraj(&queries[i]);
+            // for(int j=0; j<K; j++) {
+            //     printf("rank=%d, dist=%lf", buffer[j].rank, buffer[j].dist);
+            //     printTraj(buffer[j].traj);
+            // }
+            sprintf(outputDir,"topKData/%ld",i);
+            saveResults(&buffer,K,outputDir);
+        }
+        free(buffer);
+    }
 
     //TODO Change queryCount to the actual number, using 1 for testing purposes
-    #pragma omp parallel for
-    for(size_t i=0; i<queryCount; i++) {
-        buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
-        printf("Computed all similarities for query %ld\n", i);
-
-        // TODO Save the k-matches somehow
-        // printTraj(&queries[i]);
-        // for(int j=0; j<K; j++) {
-        //     printf("rank=%d, dist=%lf", buffer[j].rank, buffer[j].dist);
-        //     printTraj(buffer[j].traj);
-        // }
-    }
+    // #pragma omp parallel for
     printf("Overall prune-ratio: %lf",((real_t)overallPruned/(queryCount*trajCount)));
 
     //Free the memory
     traj_t* toFree[] = {trajectories, queries};
     int lengths[] = {trajCount, queryCount};
     freeMemory(toFree, lengths, 2);
-    free(buffer);
 
     return 0;
 }

@@ -4,3 +4,4 @@ benchmark
 test
 no_alias
 parallel
+*.txt
