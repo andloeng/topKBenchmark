@@ -208,7 +208,7 @@ int saveTrajToCsv(traj_t *traj, char *filename) {
 void saveResults(trajRank_t **results, int resultCount, char *directory){
     mkdir(directory,0755);
     trajRank_t *res = *results;
-    char filename[sizeof(directory)+20];
+    char filename[sizeof(directory)+100];
 
     sprintf(filename,"%s/ranks.csv",directory);
 
@@ -224,7 +224,7 @@ void saveResults(trajRank_t **results, int resultCount, char *directory){
 
 
     for(int i=0; i<resultCount; i++) {
-        char trajName[sizeof(directory)+15];
+        char trajName[sizeof(directory)+31];
         sprintf(trajName,"%s/%d.csv",directory,res[i].traj->traj);
         saveTrajToCsv(res[i].traj,trajName);
     }
@@ -408,6 +408,10 @@ static void interpolate(traj_t *t, int newLength, traj_t *newTraj) {
     newTraj->points = newPoints;
     newTraj->length = newLength;
     newTraj->traj = t->traj;
+
+    // saveTrajToCsv(newTraj,"inter.csv");
+    // saveTrajToCsv(t,"original.csv");
+    // exit(EXIT_SUCCESS);
     
     return;
 }
@@ -684,7 +688,7 @@ int main() {
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
         #pragma omp for
         for(size_t i=0; i<queryCount; i++) {
-            char outputDir[sizeof("topKData/")+5];
+            char outputDir[sizeof("topKData/")+18];
             buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
             printf("Computed all similarities for query %ld\n", i);
     
