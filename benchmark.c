@@ -349,17 +349,20 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
 //Perpendicular Euclidean Distance
 // p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
 real_t ped(point_t p, point_t a1, point_t a2) {
-
+    //TODO Remove
+    return p.lat+a1.lat+a2.lat;
 }
 
 //Synchronized Euclidean Distance
 // p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
 real_t sed(point_t p, point_t a1, point_t a2) {
-
+    //TODO Remove
+    return p.lat+a1.lat+a2.lat;
 }
 
 traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
 
+    res->traj = t->traj;
     //Initial capacity for point list, dynamically increased in loop
     int cap = 10;
     res->points = realloc(res->points,sizeof(point_t)*cap);
@@ -370,7 +373,7 @@ traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
 
     //Includes every nth point in new trajectory
     int j=0;
-    for(int i=0; i<t->length; i+=n) {
+    for(int i=0; i+n-1<t->length; i+=n) {
 
         //Realloc more memory if not enough space for point
         if(res->length +1 > cap) {
@@ -387,6 +390,7 @@ traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
 
         j++;
     }
+    // printf("n=%d, j=%d, tLen=%d, newLen=%d\n",n,j,t->length, res->length);
     //Shrink memory if overuse
     res->points = realloc(res->points,sizeof(point_t)*res->length);
     if(res->points == NULL) {
@@ -397,10 +401,12 @@ traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
 }
 
 traj_t *compressDPHull(traj_t *t, real_t epsilon) {
+    if(epsilon<2) {return t;}
     return t;
 }
 
 traj_t *compressTDTR(traj_t *t, real_t epsilon) {
+    if(epsilon<2) {return t;}
     return t;
 }
 
@@ -711,6 +717,7 @@ int main() {
     traj_t *trajectories;
     traj_t *queries;
     int K = 10;
+    printf("%ld",sizeof(point_t));
     //Initial trajectory-count
     //TODO adjust traj_count when using lots of data, using low number for testing
     size_t trajCount = 2;
@@ -744,20 +751,34 @@ int main() {
     {
 
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
+        char *compDir = "compressTest/";
         #pragma omp for
         for(size_t i=0; i<queryCount; i++) {
-            char outputDir[sizeof("topKData/")+18];
-            buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
-            printf("Computed all similarities for query %ld\n", i);
+            // char outputDir[sizeof("topKData/")+18];
+            // buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
+            // printf("Computed all similarities for query %ld\n", i);
     
-            // TODO Save the k-matches somehow
-            // printTraj(&queries[i]);
-            // for(int j=0; j<K; j++) {
-            //     printf("rank=%d, dist=%lf", buffer[j].rank, buffer[j].dist);
-            //     printTraj(buffer[j].traj);
-            // }
-            sprintf(outputDir,"topKData/%ld",i);
-            saveResults(&buffer,K,outputDir);
+            // sprintf(outputDir,"topKData/%ld",i);
+            // saveResults(&buffer,K,outputDir);
+            traj_t init = {0,NULL,0};
+            traj_t *comp = &init;
+            char filename[40];
+            //Make directory for query-separation
+            sprintf(filename,"%s%ld",compDir,i);
+            mkdir(filename,0755);
+
+            //Save uncompressed
+            sprintf(filename,"%s%ld/%ld.csv",compDir,i,i);
+            saveTrajToCsv(&queries[i],filename);
+
+            for(int n=2; n<20; n++) {
+                comp = compressUniform(&queries[i],n,comp);
+                sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+                saveTrajToCsv(comp,filename);
+                free(comp->points);
+                comp->points=NULL;
+                comp->length=0;
+            }
         }
         free(buffer);
     }
