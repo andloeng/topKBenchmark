@@ -349,8 +349,13 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
 //Perpendicular Euclidean Distance
 // p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
 real_t ped(point_t p, point_t a1, point_t a2) {
-    //TODO Remove
-    return p.lat+a1.lat+a2.lat;
+    //See Zhang2018 for clear alg reference
+    real_t res;
+    real_t top = (a2.lon-a1.lon)*p.lat - (a2.lat-a1.lat)*p.lon + a2.lat*a1.lon - a2.lon*a1.lat;
+    top = fabs(top);
+    real_t bottom = sqrt(d(&a1,&a2));
+    res  = top/bottom;
+    return res;
 }
 
 //Synchronized Euclidean Distance
@@ -397,6 +402,60 @@ traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
         perror("Failed to shrink memory post compression");
         exit(EXIT_FAILURE);
     }
+    return res;
+}
+
+traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold) {
+    point_t anchorP = t->points[anchorIdx];
+    point_t floatP =  t->points[floatIdx];
+    real_t currMax = 0;
+    real_t temp;
+    traj_t res = {t->traj,NULL,0};
+
+    int currMaxIdx = -1;
+    // printf("------------------------------------------\n");
+    // printf("anchor=%d, float=%d, e=%lf\n",anchorIdx,floatIdx,threshold);
+    for(int i=anchorIdx; i<floatIdx; i++) {
+        temp = max(ped(t->points[i],anchorP,floatP),currMax);
+        if(temp!=currMax) {
+            currMax=temp;
+            currMaxIdx = i;
+        }
+        // printf("ped=%lf\n",ped(t->points[i],anchorP,floatP));
+    }
+    if(currMax>threshold) {
+        //Recursively solve for left and right segment
+        traj_t left = DPRecursive(t,anchorIdx,currMaxIdx,threshold);
+        traj_t right = DPRecursive(t,currMaxIdx,floatIdx,threshold);
+
+        //Allocate memory
+        res.points = malloc(sizeof(point_t)*(left.length+right.length));
+        if(res.points == NULL) {
+            perror("Failed to allocate memory for DP recursive case");
+            exit(EXIT_FAILURE);
+        }
+        res.length = left.length+right.length;
+        //Merge return values and return
+        memcpy(res.points,left.points,left.length*sizeof(point_t));
+        memcpy(res.points+left.length,right.points,right.length*sizeof(point_t));
+        free(left.points);
+        free(right.points);
+        return res;
+    }
+    res.points = malloc(sizeof(point_t)*2);
+    if(res.points == NULL) {
+        perror("Failed to allocate memory for DP base case");
+        exit(EXIT_FAILURE);
+    }
+
+    res.points[0] = anchorP;
+    res.points[1] = floatP;
+    res.length = 2;
+    return res;
+}
+
+traj_t *compressDP(traj_t *t, real_t epsilon, traj_t *res) {
+    *res = DPRecursive(t,0,t->length-1,epsilon);
     return res;
 }
 
@@ -747,12 +806,12 @@ int main() {
     printf("Loaded trajectories\n");
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
-    #pragma omp parallel 
+    // #pragma omp parallel 
     {
 
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
         char *compDir = "compressTest/";
-        #pragma omp for
+        // #pragma omp for
         for(size_t i=0; i<queryCount; i++) {
             // char outputDir[sizeof("topKData/")+18];
             // buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
@@ -762,7 +821,7 @@ int main() {
             // saveResults(&buffer,K,outputDir);
             traj_t init = {0,NULL,0};
             traj_t *comp = &init;
-            char filename[40];
+            char filename[80];
             //Make directory for query-separation
             sprintf(filename,"%s%ld",compDir,i);
             mkdir(filename,0755);
@@ -771,14 +830,26 @@ int main() {
             sprintf(filename,"%s%ld/%ld.csv",compDir,i,i);
             saveTrajToCsv(&queries[i],filename);
 
-            for(int n=2; n<20; n++) {
-                comp = compressUniform(&queries[i],n,comp);
-                sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+            //DP test
+            for(real_t j=0.005; j<0.1; j+=0.005) {
+                printf("j=%lf\n",j);
+                comp = compressDP(&queries[i],j,comp);
+                sprintf(filename,"%s%ld/%lde=%lf.csv",compDir,i,i,j);
                 saveTrajToCsv(comp,filename);
                 free(comp->points);
                 comp->points=NULL;
                 comp->length=0;
             }
+
+            //Uniform test
+            // for(int n=2; n<20; n++) {
+            //     comp = compressUniform(&queries[i],n,comp);
+            //     sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+            //     saveTrajToCsv(comp,filename);
+            //     free(comp->points);
+            //     comp->points=NULL;
+            //     comp->length=0;
+            // }
         }
         free(buffer);
     }
