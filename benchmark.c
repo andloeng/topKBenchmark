@@ -7,7 +7,9 @@
 #include <math.h>
 #include <sys/stat.h>
 //For fun including openmp
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 
 typedef double real_t;
 #define __REAL_MAX__ __DBL_MAX__
@@ -361,8 +363,12 @@ real_t ped(point_t p, point_t a1, point_t a2) {
 //Synchronized Euclidean Distance
 // p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
 real_t sed(point_t p, point_t a1, point_t a2) {
-    //TODO Remove
-    return p.lat+a1.lat+a2.lat;
+    real_t res;
+    point_t P = {0,0,0,{},""};
+    P.lat = a1.lat + (a2.lat-a1.lat)/(a2.ts.tv_sec-a1.ts.tv_sec) * (p.ts.tv_sec-a1.ts.tv_sec);
+    P.lon = a1.lon + (a2.lon-a1.lon)/(a2.ts.tv_sec-a1.ts.tv_sec) * (p.ts.tv_sec-a1.ts.tv_sec);
+    res = d(&p,&P);
+    return sqrt(res);
 }
 
 traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
@@ -806,12 +812,16 @@ int main() {
     printf("Loaded trajectories\n");
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
-    // #pragma omp parallel 
+    #ifdef _OPENMP
+    #pragma omp parallel 
+    #endif
     {
 
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
         char *compDir = "compressTest/";
-        // #pragma omp for
+        #ifdef _OPENMP
+        #pragma omp for
+        #endif
         for(size_t i=0; i<queryCount; i++) {
             // char outputDir[sizeof("topKData/")+18];
             // buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
@@ -819,10 +829,13 @@ int main() {
     
             // sprintf(outputDir,"topKData/%ld",i);
             // saveResults(&buffer,K,outputDir);
+
+            //Compression testing
+
             traj_t init = {0,NULL,0};
             traj_t *comp = &init;
             char filename[80];
-            //Make directory for query-separation
+            // Make directory for query-separation
             sprintf(filename,"%s%ld",compDir,i);
             mkdir(filename,0755);
 
@@ -831,25 +844,25 @@ int main() {
             saveTrajToCsv(&queries[i],filename);
 
             //DP test
-            for(real_t j=0.005; j<0.1; j+=0.005) {
-                printf("j=%lf\n",j);
-                comp = compressDP(&queries[i],j,comp);
-                sprintf(filename,"%s%ld/%lde=%lf.csv",compDir,i,i,j);
-                saveTrajToCsv(comp,filename);
-                free(comp->points);
-                comp->points=NULL;
-                comp->length=0;
-            }
-
-            //Uniform test
-            // for(int n=2; n<20; n++) {
-            //     comp = compressUniform(&queries[i],n,comp);
-            //     sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+            // for(real_t j=0.0005; j<0.01; j+=0.0005) {
+            //     printf("j=%lf\n",j);
+            //     comp = compressDP(&queries[i],j,comp);
+            //     sprintf(filename,"%s%ld/%lde=%lf.csv",compDir,i,i,j);
             //     saveTrajToCsv(comp,filename);
             //     free(comp->points);
             //     comp->points=NULL;
             //     comp->length=0;
             // }
+
+            //Uniform test
+            for(int n=2; n<20; n++) {
+                comp = compressUniform(&queries[i],n,comp);
+                sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+                saveTrajToCsv(comp,filename);
+                free(comp->points);
+                comp->points=NULL;
+                comp->length=0;
+            }
         }
         free(buffer);
     }
