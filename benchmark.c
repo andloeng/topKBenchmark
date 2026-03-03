@@ -818,30 +818,30 @@ int main() {
     {
 
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
-        char *compDir = "compressTest/";
+        // char *compDir = "compressTest/";
         #ifdef _OPENMP
         #pragma omp for
         #endif
         for(size_t i=0; i<queryCount; i++) {
-            // char outputDir[sizeof("topKData/")+18];
-            // buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
-            // printf("Computed all similarities for query %ld\n", i);
+            char outputDir[sizeof("topKData/")+18];
+            buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
+            printf("Computed all similarities for query %ld\n", i);
     
-            // sprintf(outputDir,"topKData/%ld",i);
-            // saveResults(&buffer,K,outputDir);
+            sprintf(outputDir,"topKData/%ld",i);
+            saveResults(&buffer,10,outputDir);
 
             //Compression testing
 
-            traj_t init = {0,NULL,0};
-            traj_t *comp = &init;
-            char filename[80];
-            // Make directory for query-separation
-            sprintf(filename,"%s%ld",compDir,i);
-            mkdir(filename,0755);
+            // traj_t init = {0,NULL,0};
+            // traj_t *comp = &init;
+            // char filename[80];
+            // // Make directory for query-separation
+            // sprintf(filename,"%s%ld",compDir,i);
+            // mkdir(filename,0755);
 
-            //Save uncompressed
-            sprintf(filename,"%s%ld/%ld.csv",compDir,i,i);
-            saveTrajToCsv(&queries[i],filename);
+            // //Save uncompressed
+            // sprintf(filename,"%s%ld/%ld.csv",compDir,i,i);
+            // saveTrajToCsv(&queries[i],filename);
 
             //DP test
             // for(real_t j=0.0005; j<0.01; j+=0.0005) {
@@ -855,14 +855,14 @@ int main() {
             // }
 
             //Uniform test
-            for(int n=2; n<20; n++) {
-                comp = compressUniform(&queries[i],n,comp);
-                sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
-                saveTrajToCsv(comp,filename);
-                free(comp->points);
-                comp->points=NULL;
-                comp->length=0;
-            }
+            // for(int n=2; n<20; n++) {
+            //     comp = compressUniform(&queries[i],n,comp);
+            //     sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+            //     saveTrajToCsv(comp,filename);
+            //     free(comp->points);
+            //     comp->points=NULL;
+            //     comp->length=0;
+            // }
         }
         free(buffer);
     }
