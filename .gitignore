@@ -10,3 +10,6 @@ nonPrunedRanks/
 pruned/
 temp/
 topKData/
+bin/
+build/
+.vscode/
