@@ -363,6 +363,7 @@ real_t ped(point_t p, point_t a1, point_t a2) {
 //Synchronized Euclidean Distance
 // p is point to be discarded, a1 and a2 are the endpoints of the anchor-segment
 real_t sed(point_t p, point_t a1, point_t a2) {
+    //See Zhang2018 for clear alg reference, Meratnia2005 for alg intuition
     real_t res;
     point_t P = {0,0,0,{},""};
     P.lat = a1.lat + (a2.lat-a1.lat)/(a2.ts.tv_sec-a1.ts.tv_sec) * (p.ts.tv_sec-a1.ts.tv_sec);
@@ -411,7 +412,7 @@ traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
     return res;
 }
 
-traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold) {
+traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold, real_t (*distFunction)(point_t p, point_t aP, point_t fP)) {
     point_t anchorP = t->points[anchorIdx];
     point_t floatP =  t->points[floatIdx];
     real_t currMax = 0;
@@ -422,7 +423,7 @@ traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold) {
     // printf("------------------------------------------\n");
     // printf("anchor=%d, float=%d, e=%lf\n",anchorIdx,floatIdx,threshold);
     for(int i=anchorIdx; i<floatIdx; i++) {
-        temp = max(ped(t->points[i],anchorP,floatP),currMax);
+        temp = max(distFunction(t->points[i],anchorP,floatP),currMax);
         if(temp!=currMax) {
             currMax=temp;
             currMaxIdx = i;
@@ -431,8 +432,8 @@ traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold) {
     }
     if(currMax>threshold) {
         //Recursively solve for left and right segment
-        traj_t left = DPRecursive(t,anchorIdx,currMaxIdx,threshold);
-        traj_t right = DPRecursive(t,currMaxIdx,floatIdx,threshold);
+        traj_t left = DPRecursive(t,anchorIdx,currMaxIdx,threshold,distFunction);
+        traj_t right = DPRecursive(t,currMaxIdx,floatIdx,threshold,distFunction);
 
         //Allocate memory
         res.points = malloc(sizeof(point_t)*(left.length+right.length));
@@ -461,7 +462,7 @@ traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold) {
 }
 
 traj_t *compressDP(traj_t *t, real_t epsilon, traj_t *res) {
-    *res = DPRecursive(t,0,t->length-1,epsilon);
+    *res = DPRecursive(t,0,t->length-1,epsilon, ped);
     return res;
 }
 
@@ -470,9 +471,9 @@ traj_t *compressDPHull(traj_t *t, real_t epsilon) {
     return t;
 }
 
-traj_t *compressTDTR(traj_t *t, real_t epsilon) {
-    if(epsilon<2) {return t;}
-    return t;
+traj_t *compressTDTR(traj_t *t, real_t epsilon, traj_t *res) {
+    *res = DPRecursive(t,0,t->length-1,epsilon,sed);
+    return res;
 }
 
 static void interpolate(traj_t *t, int newLength, traj_t *newTraj) {
@@ -819,6 +820,8 @@ int main() {
 
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
         // char *compDir = "compressTest/";
+        // size_t beforeSize = 0;
+        // size_t afterSize = 0;
         #ifdef _OPENMP
         #pragma omp for
         #endif
@@ -844,10 +847,17 @@ int main() {
             // saveTrajToCsv(&queries[i],filename);
 
             //DP test
-            // for(real_t j=0.0005; j<0.01; j+=0.0005) {
-            //     printf("j=%lf\n",j);
+            // real_t jMax = 0.002;
+            // real_t jStep = 0.00005;
+            // for(real_t j=jStep; j<jMax; j+=jStep) {
+            //     // printf("j=%lf\n",j);
             //     comp = compressDP(&queries[i],j,comp);
             //     sprintf(filename,"%s%ld/%lde=%lf.csv",compDir,i,i,j);
+            //     printf("i=%ld ,epsilon=%lf, dist=%lf\n",i,j,DTWDist(&queries[i],comp,50));
+            //     if(j>=jMax-jStep) {
+            //         beforeSize += (size_t)queries[i].length;
+            //         afterSize += (size_t)comp->length;
+            //     }
             //     saveTrajToCsv(comp,filename);
             //     free(comp->points);
             //     comp->points=NULL;
@@ -858,12 +868,14 @@ int main() {
             // for(int n=2; n<20; n++) {
             //     comp = compressUniform(&queries[i],n,comp);
             //     sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
+            //    // printf("n=%d, dist=%lf\n",n,DTWDist(&queries[i],comp,50));
             //     saveTrajToCsv(comp,filename);
             //     free(comp->points);
             //     comp->points=NULL;
             //     comp->length=0;
             // }
         }
+        // printf("bef=%ld, aft=%ld, Total compression ratio=%lf\n", beforeSize, afterSize,beforeSize/(real_t)afterSize);
         free(buffer);
     }
 
