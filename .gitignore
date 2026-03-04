@@ -5,3 +5,8 @@ test
 no_alias
 parallel
 *.txt
+compressTest/
+nonPrunedRanks/
+pruned/
+temp/
+topKData/
