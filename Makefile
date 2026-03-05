@@ -2,9 +2,15 @@ SHELL=/bin/bash
 CC:=gcc
 CFLAGS += -O3 -march=native -std=gnu11 -Wall -Wextra -Werror -Iinclude
 SRC_DIR := src
-SRCS:=$(wildcard $(SRC_DIR)/*.c)
+ALL_SRCS:=$(wildcard $(SRC_DIR)/*.c)
+MAINS_SRC := $(SRC_DIR)/compress.c $(SRC_DIR)/benchmark.c
 
-TARGETS := benchmark parallel asan
+COMMON_SRCS:=$(filter-out $(MAINS_SRC), $(ALL_SRCS))
+
+BENCHMARK_SRCS := $(COMMON_SRCS) $(SRC_DIR)/benchmark.c
+COMPRESS_SRCS := $(COMMON_SRCS) $(SRC_DIR)/compress.c
+
+TARGETS := benchmark parallel asan compress compress-asan
 BUILD_DIR := build
 
 LDFLAGS+=
@@ -14,18 +20,26 @@ MAKEFLAGS += --warn-undefined-variables
 all: $(TARGETS) dirs
 benchmark: CFLAGS_TARGET := $(CFLAGS)
 benchmark: LDFLAGS_TARGET := $(LDFLAGS)
-benchmark: $(BUILD_DIR)/benchmark/ $(addprefix $(BUILD_DIR)/benchmark/, $(SRCS:src/%.c=%.o)) | bin dirs
-	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/benchmark/, $(SRCS:src/%.c=%.o)) -o bin/benchmark $(LDFLAGS_TARGET) $(LDLIBS)
+benchmark: $(BUILD_DIR)/benchmark/ $(addprefix $(BUILD_DIR)/benchmark/, $(BENCHMARK_SRCS:src/%.c=%.o)) | bin dirs
+	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/benchmark/, $(BENCHMARK_SRCS:src/%.c=%.o)) -o bin/benchmark $(LDFLAGS_TARGET) $(LDLIBS)
 # 	$(CC) -I. -I$(srcdir) $(CFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o bin/$@
 parallel: CFLAGS_TARGET := $(CFLAGS) -fopenmp
 parallel: LDFLAGS_TARGET := $(LDFLAGS) -fopenmp
-parallel: $(BUILD_DIR)/parallel/ $(addprefix $(BUILD_DIR)/parallel/, $(SRCS:src/%.c=%.o)) | bin dirs
-	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/parallel/, $(SRCS:src/%.c=%.o)) -o bin/parallel $(LDFLAGS_TARGET) $(LDLIBS)
+parallel: $(BUILD_DIR)/parallel/ $(addprefix $(BUILD_DIR)/parallel/, $(BENCHMARK_SRCS:src/%.c=%.o)) | bin dirs
+	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/parallel/, $(BENCHMARK_SRCS:src/%.c=%.o)) -o bin/parallel $(LDFLAGS_TARGET) $(LDLIBS)
 
 asan: CFLAGS_TARGET := $(CFLAGS) -fsanitize=address -g
 asan: LDFLAGS_TARGET := -fsanitize=address
-asan: $(BUILD_DIR)/asan/ $(addprefix $(BUILD_DIR)/asan/, $(SRCS:src/%.c=%.o)) | bin dirs
-	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/asan/, $(SRCS:src/%.c=%.o)) -o bin/asan $(LDFLAGS_TARGET) $(LDLIBS)
+asan: $(BUILD_DIR)/asan/ $(addprefix $(BUILD_DIR)/asan/, $(BENCHMARK_SRCS:src/%.c=%.o)) | bin dirs
+	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/asan/, $(BENCHMARK_SRCS:src/%.c=%.o)) -o bin/asan $(LDFLAGS_TARGET) $(LDLIBS)
+compress: CFLAGS_TARGET := $(CFLAGS) -fopenmp
+compress: LDFLAGS_TARGET := $(LDFLAGS) -fopenmp
+compress: $(BUILD_DIR)/compress/ $(addprefix $(BUILD_DIR)/compress/, $(COMPRESS_SRCS:src/%.c=%.o)) | bin dirs
+	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/compress/, $(COMPRESS_SRCS:src/%.c=%.o)) -o bin/compress $(LDFLAGS_TARGET) $(LDLIBS)
+compress-asan: CFLAGS_TARGET := $(CFLAGS) -fopenmp -fsanitize=address -g
+compress-asan: LDFLAGS_TARGET := $(LDFLAGS) -fopenmp -fsanitize=address
+compress-asan: $(BUILD_DIR)/compress-asan/ $(addprefix $(BUILD_DIR)/compress-asan/, $(COMPRESS_SRCS:src/%.c=%.o)) | bin dirs
+	$(CC) -I. -I$(srcdir) $(addprefix $(BUILD_DIR)/compress-asan/, $(COMPRESS_SRCS:src/%.c=%.o)) -o "bin/compress-asan" $(LDFLAGS_TARGET) $(LDLIBS)
 # parallel: $(SRCS) | dirs
 # 	$(CC) -I. -I$(srcdir) $(CFLAGS) -fopenmp $^ $(LDFLAGS) $(LDLIBS) -o bin/$@
 # asan: $(SRCS) | dirs
@@ -39,6 +53,10 @@ $(BUILD_DIR)/parallel/%.o: src/%.c | $(BUILD_DIR)/parallel/
 	$(CC) $(CFLAGS_TARGET) -MMD -MP -c $< -o $@
 $(BUILD_DIR)/asan/%.o: src/%.c | $(BUILD_DIR)/asan/
 	$(CC) $(CFLAGS_TARGET) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/compress/%.o: src/%.c | $(BUILD_DIR)/compress/
+	$(CC) $(CFLAGS_TARGET) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/compress-asan/%.o: src/%.c | $(BUILD_DIR)/compress-asan/
+	$(CC) $(CFLAGS_TARGET) -MMD -MP -c $< -o $@
 
 #Directory creation
 bin:
@@ -48,6 +66,10 @@ $(BUILD_DIR)/benchmark/:
 $(BUILD_DIR)/parallel/:
 	mkdir -p $@
 $(BUILD_DIR)/asan/:
+	mkdir -p $@
+$(BUILD_DIR)/compress/:
+	mkdir -p $@
+$(BUILD_DIR)/compress-asan/:
 	mkdir -p $@
 
 dirs:
@@ -60,4 +82,4 @@ clean:
 	rmdir bin/
 	rm -rf build
 
--include $(OBJS)
+# -include $(OBJS)
