@@ -46,7 +46,7 @@ traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
 
     //Includes every nth point in new trajectory
     int j=0;
-    for(int i=0; i+n-1<t->length; i+=n) {
+    for(int i=0; i<t->length; i+=n) {
 
         //Realloc more memory if not enough space for point
         if(res->length +1 > cap) {
