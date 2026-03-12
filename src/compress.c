@@ -148,6 +148,8 @@ int main(int argc, char *argv[]) {
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
 
+    printTraj(&trajectories[0]);
+
     traj_t *globalbuffer = malloc(sizeof(traj_t)*trajCount);
     if(globalbuffer==NULL) {
         perror("Failed to allocate buffer for compression");
@@ -159,10 +161,12 @@ int main(int argc, char *argv[]) {
     #pragma omp parallel
     #endif
     {   
+        size_t localBeforeSize = 0;
+        size_t localAfterSize = 0;
         switch(alg) {
             case UNIFORM:
                 #ifdef _OPENMP
-                #pragma omp for reduction(+:beforeSize, afterSize)
+                #pragma omp for
                 #endif
                 for(size_t i=0; i<trajCount; i++) {
                     // Compression testing
@@ -171,8 +175,8 @@ int main(int argc, char *argv[]) {
                     traj_t *comp = &init;
                     
                     comp = compressUniform(&trajectories[i],n,comp);
-                    beforeSize += trajectories[i].length;
-                    afterSize += comp->length;
+                    localBeforeSize += trajectories[i].length;
+                    localAfterSize += comp->length;
                     globalbuffer[i] = *comp;
 
                 }
@@ -188,8 +192,8 @@ int main(int argc, char *argv[]) {
                 traj_t *comp = &init;
                 
                 comp = compressDP(&trajectories[i],epsilon,comp);
-                beforeSize += trajectories[i].length;
-                afterSize += comp->length;
+                localBeforeSize += trajectories[i].length;
+                localAfterSize += comp->length;
                 globalbuffer[i] = *comp;
 
             }
@@ -205,17 +209,25 @@ int main(int argc, char *argv[]) {
                 traj_t *comp = &init;
                 
                 comp = compressTDTR(&trajectories[i],epsilon,comp);
-                beforeSize += trajectories[i].length;
-                afterSize += comp->length;
+                localBeforeSize += trajectories[i].length;
+                localAfterSize += comp->length;
                 globalbuffer[i] = *comp;
 
             }
             break;
             default: fprintf(stderr, "Unknown algorithm specified");
         }
+        #ifdef _OPENMP
+        #pragma omp critical
+        #endif
+        {
+            beforeSize += localBeforeSize;
+            afterSize += localAfterSize;
+        }
 
     }
     printf("bef=%ld, aft=%ld, Total compression ratio=%lf\n", beforeSize, afterSize,beforeSize/(real_t)afterSize);
+    // goto END_PROGRAM;
     size_t start = (size_t)(rand() % (trajCount));
     size_t end = start+100;
     char *compDir = "compressTest/";
@@ -240,6 +252,7 @@ int main(int argc, char *argv[]) {
                 trajectories[i].length/(real_t)globalbuffer[i].length); //compression-ratio
     }
 
+    // END_PROGRAM:
     traj_t* toFree[] = {trajectories, queries,globalbuffer};
     int lengths[] = {trajCount, queryCount,trajCount};
     freeMemory(toFree,lengths,3);
