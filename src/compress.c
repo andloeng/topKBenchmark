@@ -129,7 +129,7 @@ int main(int argc, char *argv[]) {
     size_t trajCount = 2;
     size_t queryCount = 2;
 
-    char* trajFile = "/datadrive/Datasets/test-exports/geolife.csv";
+    char* trajFile = "/datadrive/Datasets/test-exports/lifetrack.csv";
     char* queryFile = "/datadrive/Datasets/test-exports/geolife-queries100.csv";
 
     trajectories = malloc(trajCount*sizeof(traj_t));
@@ -190,7 +190,7 @@ int main(int argc, char *argv[]) {
         
                 traj_t init = {0,NULL,0};
                 traj_t *comp = &init;
-                
+
                 comp = compressDP(&trajectories[i],epsilon,comp);
                 localBeforeSize += trajectories[i].length;
                 localAfterSize += comp->length;

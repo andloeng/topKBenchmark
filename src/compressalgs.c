@@ -14,8 +14,8 @@
 real_t ped(point_t p, point_t a1, point_t a2) {
     //See Zhang2018 for clear alg reference
     real_t res;
-    real_t top = (a2.lon-a1.lon)*p.lat - (a2.lat-a1.lat)*p.lon + a2.lat*a1.lon - a2.lon*a1.lat;
-    top = fabs(top);
+    long double top = (a2.lon-a1.lon)*p.lat - (a2.lat-a1.lat)*p.lon + a2.lat*a1.lon - a2.lon*a1.lat;
+    top = fabsl(top);
     real_t bottom = sqrt(d(&a1,&a2));
     res  = top/bottom;
     return res;
@@ -97,15 +97,15 @@ traj_t DPRecursive(traj_t *t, int anchorIdx, int floatIdx, real_t threshold, rea
         traj_t right = DPRecursive(t,currMaxIdx,floatIdx,threshold,distFunction);
 
         //Allocate memory
-        res.points = malloc(sizeof(point_t)*(left.length+right.length));
+        res.points = malloc(sizeof(point_t)*(left.length+right.length-1));
         if(res.points == NULL) {
             perror("Failed to allocate memory for DP recursive case");
             exit(EXIT_FAILURE);
         }
-        res.length = left.length+right.length;
+        res.length = left.length+right.length-1;
         //Merge return values and return
         memcpy(res.points,left.points,left.length*sizeof(point_t));
-        memcpy(res.points+left.length,right.points,right.length*sizeof(point_t));
+        memcpy(res.points+left.length,right.points+1,(right.length-1)*sizeof(point_t));
         free(left.points);
         free(right.points);
         return res;
