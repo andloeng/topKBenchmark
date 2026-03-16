@@ -107,6 +107,7 @@ traj_t *readCsv( char** filename, traj_t* output, size_t* numElements ) {
     
     FILE* input = fopen(*filename,"r");
     if(input==NULL) {
+        perror("Could not read CSV");
         exit(EXIT_FAILURE);
     }
     

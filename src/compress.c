@@ -39,7 +39,8 @@ int main(int argc, char *argv[]) {
         OPT_T = 1 << 2,
         OPT_T_LONG = 1 << 3,
         OPT_U = 1 << 4,
-        OPT_U_LONG = 1 << 5
+        OPT_U_LONG = 1 << 5,
+        OPT_DATASET_LONG = 1 << 6
     };
     int c;
     int opts = 0;
@@ -47,6 +48,7 @@ int main(int argc, char *argv[]) {
     real_t epsilon = 0;
     int n = 0;
     enum algorithm alg = 0;
+    char datasetName[40];
 
     while(1) {
         int option_index = 0;
@@ -54,6 +56,7 @@ int main(int argc, char *argv[]) {
             {"uniform", required_argument, 0, 1},
             {"dp", required_argument, 0, 2},
             {"tdtr", required_argument, 0, 3},
+            {"dataset", required_argument,0,4},
             {0,0,0,0}
         };
         const char * optstring = "d:t:u:";
@@ -87,6 +90,12 @@ int main(int argc, char *argv[]) {
                 if(optarg)
                     epsilon = atof(optarg);
                 break;
+            //Dataset long-argument
+            case 4:
+                opts |= OPT_DATASET_LONG;
+                if(optarg)
+                    strncpy(datasetName,optarg,39);
+                break;
             case 'd':
                 opts |= OPT_D;
                 alg = DP;
@@ -111,8 +120,12 @@ int main(int argc, char *argv[]) {
                 printf("?? getopt returned character code 0%o ??\n",c);
         }
     }
+    //If dataset unspecified, default to geolife
+    if(!(opts & OPT_DATASET_LONG)) {
+        strncpy(datasetName,"geolife",39);
+    }
     if(__builtin_popcount(opts & exclusive_opts) != 1) {
-        fprintf(stderr, "You must specifiy exactly one of -d, -t, -u, --dp, --tdtr, or --uniform\n");
+        fprintf(stderr, "%s: You must specifiy exactly one of -d, -t, -u, --dp, --tdtr, or --uniform\n",argv[0]);
         exit(EXIT_FAILURE);
     }
     if(optind < argc) {
@@ -122,6 +135,7 @@ int main(int argc, char *argv[]) {
         }
         printf("\n");
     }
+    printf("dataset=%s\n",datasetName);
     printf("n=%d, eps=%lf, alg=%d\n",n,epsilon,alg);
     traj_t *trajectories;
     traj_t *queries;
@@ -129,8 +143,15 @@ int main(int argc, char *argv[]) {
     size_t trajCount = 2;
     size_t queryCount = 2;
 
-    char* trajFile = "/datadrive/Datasets/test-exports/lifetrack.csv";
+    char* datasetBaseDir = "/datadrive/Datasets/test-exports/";
+    //Size is length of basedir + maxlength of datasetName + 4 chars (.csv) + 1 nullterminator
+    char* trajFile = malloc((strlen(datasetBaseDir)+40+4+1)*sizeof(char));
+    if(trajFile == NULL) {
+        perror("Failed to allocate memory for trajFile path");
+        exit(EXIT_FAILURE);
+    }
     char* queryFile = "/datadrive/Datasets/test-exports/geolife-queries100.csv";
+    sprintf(trajFile,"%s%s%s",datasetBaseDir,datasetName,".csv");
 
     trajectories = malloc(trajCount*sizeof(traj_t));
     if(trajectories == NULL) {
