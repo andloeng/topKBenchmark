@@ -102,8 +102,8 @@ point_t *keoghUpper(traj_t *query, point_t *buffer, real_t r) {
 //TODO Implement calculation of Lower bound
 point_t *keoghLower(traj_t *query, point_t *buffer, real_t r) {
     int length = query->length;
-    real_t latMin = -91;
-    real_t lonMin = -181;
+    real_t latMin = 91;
+    real_t lonMin = 181;
     //Loop through query
     for(int i=0; i<length; i++) {
         point_t p = {0,0,0,{},""};
@@ -117,8 +117,8 @@ point_t *keoghLower(traj_t *query, point_t *buffer, real_t r) {
         p.lon = lonMin;
         buffer[i] = p;
         //Reset temp maxiumums
-        latMin = -91;
-        lonMin = -181;
+        latMin = 91;
+        lonMin = 181;
     }
     return buffer;
 }
