@@ -38,6 +38,7 @@ struct benchmarkArguments {
     enum algorithm alg;
     int n;
     real_t epsilon;
+    int prune;
 };
 
 static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
@@ -65,7 +66,8 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
         OPT_U = 1 << 4,
         OPT_U_LONG = 1 << 5,
         OPT_DATASET_LONG = 1 << 6,
-        OPT_K = 1 << 7
+        OPT_K = 1 << 7,
+        OPT_PRUNE_LONG = 1 << 8
     };
     int c;
     int opts = 0;
@@ -73,6 +75,7 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
     args->n = 0;
     args->epsilon = 0.0;
     args->alg = 0;
+    args->prune = 0;
 
     while(1) {
         int option_index = 0;
@@ -81,6 +84,7 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
             {"dp", required_argument, 0, 2},
             {"tdtr", required_argument, 0, 3},
             {"dataset", required_argument,0,4},
+            {"prune", no_argument,0,5},
             {0,0,0,0}
         };
         const char * optstring = "d:t:u:k:";
@@ -119,6 +123,11 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
                 opts |= OPT_DATASET_LONG;
                 if(optarg)
                     strncpy(args->dataset,optarg,39);
+                break;
+            //Prune switch
+            case 5:
+                opts |= OPT_PRUNE_LONG;
+                args->prune = 1;
                 break;
             case 'd':
                 opts |= OPT_D;
@@ -193,7 +202,7 @@ static inline int pointSmallerThan(const point_t *a, const point_t *b) {
 }
 
 
-trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, int K, trajRank_t *buffer) {
+trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, int K, trajRank_t *buffer, int doPruning) {
     //Variable declaration
     real_t candDist;
     real_t currMax = __REAL_MAX__;
@@ -221,26 +230,44 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
     }
     // printTraj(&trajectories[1180]);
     int pruned = 0;
-    for(size_t j=0; j<trajCount; j++) {
-        // printf("traj=%d, dtw=%lf\n",trajectories[j].traj, DTWDist(&trajectories[j], &queries[0],50));
-
-        //Check current candidate with Keogh
-        //TODO Uncommend Keogh, commented for testing
-        candDist = LB_Keogh(query, &trajectories[j], U, L);
-        if(candDist > currMax) { pruned++;continue; }
-
-        //If not pruned, calculate distance
-        candDist = DTWDist(&trajectories[j],query,50);
-        //Exit loop-iteration if distance not lower than current worst match
-        if(candDist > currMax) { continue; }
-
-        //Update buffer with new match, replacing the worst
-        distBuffer[currMaxIdx] = candDist;
-        trajIdBuffer[currMaxIdx] = &trajectories[j];
-
-        //Update current max
-        currMax = findMax(distBuffer,K);
-        currMaxIdx = findIndexOfMax(distBuffer,K);
+    if(doPruning) {
+        for(size_t j=0; j<trajCount; j++) {
+            // printf("traj=%d, dtw=%lf\n",trajectories[j].traj, DTWDist(&trajectories[j], &queries[0],50));
+    
+            //Check current candidate with Keogh
+            //TODO Uncommend Keogh, commented for testing
+            candDist = LB_Keogh(query, &trajectories[j], U, L);
+            if(candDist > currMax) { pruned++;continue; }
+    
+            //If not pruned, calculate distance
+            candDist = DTWDist(&trajectories[j],query,50);
+            //Exit loop-iteration if distance not lower than current worst match
+            if(candDist > currMax) { continue; }
+    
+            //Update buffer with new match, replacing the worst
+            distBuffer[currMaxIdx] = candDist;
+            trajIdBuffer[currMaxIdx] = &trajectories[j];
+    
+            //Update current max
+            currMax = findMax(distBuffer,K);
+            currMaxIdx = findIndexOfMax(distBuffer,K);
+        }
+    }
+    else {
+        for(size_t j=0; j<trajCount; j++) {
+            // printf("traj=%d, dtw=%lf\n",trajectories[j].traj, DTWDist(&trajectories[j], &queries[0],50));
+            candDist = DTWDist(&trajectories[j],query,50);
+            //Exit loop-iteration if distance not lower than current worst match
+            if(candDist > currMax) { continue; }
+    
+            //Update buffer with new match, replacing the worst
+            distBuffer[currMaxIdx] = candDist;
+            trajIdBuffer[currMaxIdx] = &trajectories[j];
+    
+            //Update current max
+            currMax = findMax(distBuffer,K);
+            currMaxIdx = findIndexOfMax(distBuffer,K);
+        }
     }
     overallPruned += (size_t)pruned;
     // printf("Pruned %d out of %ld\n", pruned,trajCount);
@@ -271,7 +298,13 @@ int main(int argc, char *argv[]) {
 
     traj_t *trajectories;
     traj_t *queries;
-    int K = args.K*10;
+    int K;
+    if(args.prune) {
+        K = args.K*10;
+    }
+    else {
+        K = args.K;
+    }
     //Initial trajectory-count
     //TODO adjust traj_count when using lots of data, using low number for testing
     size_t trajCount = 2;
@@ -328,7 +361,7 @@ int main(int argc, char *argv[]) {
         #endif
         for(size_t i=0; i<queryCount; i++) {
             char outputDir[sizeof("topKData/")+18];
-            buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer);
+            buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer,args.prune);
             printf("Computed all similarities for query %ld\n", i);
     
             sprintf(outputDir,"topKData/%ld",i);
