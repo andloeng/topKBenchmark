@@ -166,6 +166,7 @@ int main(int argc, char *argv[]) {
     }
     trajectories = readCsv(&trajFile, trajectories, &trajCount);
     printf("Loaded trajectories\n");
+    free(trajFile);
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
 

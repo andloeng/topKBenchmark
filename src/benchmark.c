@@ -6,6 +6,7 @@
 #include <time.h>
 #include <math.h>
 #include <sys/stat.h>
+#include <getopt.h>
 #include "topKBenchmark/trajtypes.h"
 #include "topKBenchmark/dtw.h"
 #include "topKBenchmark/trajio.h"
@@ -28,6 +29,16 @@
 
 //TODO remove
 size_t overallPruned = 0;
+enum algorithm {
+    UNIFORM=1, DP, TDTR
+};
+struct benchmarkArguments {
+    int K;
+    char dataset[40];
+    enum algorithm alg;
+    int n;
+    real_t epsilon;
+};
 
 static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
     //Loop through all given arrays
@@ -43,6 +54,124 @@ static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
     // if(DTW!=NULL) {
     //     free(DTW);
     // }
+}
+
+int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
+    enum opt_flags {
+        OPT_D = 1 << 0,
+        OPT_D_LONG = 1 << 1,
+        OPT_T = 1 << 2,
+        OPT_T_LONG = 1 << 3,
+        OPT_U = 1 << 4,
+        OPT_U_LONG = 1 << 5,
+        OPT_DATASET_LONG = 1 << 6,
+        OPT_K = 1 << 7
+    };
+    int c;
+    int opts = 0;
+    int exclusive_opts = OPT_D | OPT_T | OPT_U | OPT_D_LONG | OPT_T_LONG | OPT_U_LONG;
+    args->n = 0;
+    args->epsilon = 0.0;
+    args->alg = 0;
+
+    while(1) {
+        int option_index = 0;
+        static struct option long_options[] = {
+            {"uniform", required_argument, 0, 1},
+            {"dp", required_argument, 0, 2},
+            {"tdtr", required_argument, 0, 3},
+            {"dataset", required_argument,0,4},
+            {0,0,0,0}
+        };
+        const char * optstring = "d:t:u:k:";
+        c = getopt_long(argc,argv,optstring,long_options,&option_index);
+
+        if(c == -1){
+            break;
+        }
+        switch(c) {
+            case 0:
+                printf("option %s", long_options[option_index].name);
+                if(optarg)
+                    printf(" with arg %s", optarg);
+                printf("\n");
+                break;
+            case UNIFORM:
+                opts |= OPT_U_LONG;
+                args->alg = UNIFORM;
+                if(optarg)
+                    args->n = atoi(optarg);
+                break;
+            case DP:
+                opts |= OPT_D_LONG;
+                args->alg = DP;
+                if(optarg)
+                    args->epsilon = atof(optarg);
+                break;
+            case TDTR:
+                opts |= OPT_T_LONG;
+                args->alg = TDTR;
+                if(optarg)
+                    args->epsilon = atof(optarg);
+                break;
+            //Dataset long-argument
+            case 4:
+                opts |= OPT_DATASET_LONG;
+                if(optarg)
+                    strncpy(args->dataset,optarg,39);
+                break;
+            case 'd':
+                opts |= OPT_D;
+                args->alg = DP;
+                if(optarg)
+                    args->epsilon = atof(optarg);
+                break;
+            case 't':
+                opts |= OPT_T;
+                args->alg = TDTR;
+                if(optarg)
+                    args->epsilon = atof(optarg);
+                break;
+            case 'u':
+                opts |= OPT_U;
+                args->alg = UNIFORM;
+                if(optarg)
+                    args->n = atoi(optarg);
+                break;
+            case 'k':
+                opts |= OPT_K;
+                if(optarg)
+                    args->K = atoi(optarg);
+                break;
+            case '?':
+                break;
+            default:
+                printf("?? getopt returned character code 0%o ??\n",c);
+        }
+    }
+    //If dataset unspecified, default to geolife
+    if(!(opts & OPT_DATASET_LONG)) {
+        strncpy(args->dataset,"geolife",39);
+    }
+    if(!(opts & OPT_K)) {
+        fprintf(stderr, "%s: You must specifiy a value for K\n", argv[0]);
+        exit(EXIT_FAILURE);
+    }
+    if(__builtin_popcount(opts & exclusive_opts) > 1) {
+        fprintf(stderr, "%s: You must specifiy at most one of -d, -t, -u, --dp, --tdtr, or --uniform\n",argv[0]);
+        exit(EXIT_FAILURE);
+    }
+    if(optind < argc) {
+        printf("non-option argv-elements: ");
+        while (optind < argc) {
+            printf("%s ", argv[optind++]);
+        }
+        printf("\n");
+    }
+    printf("dataset=%s\n",args->dataset);
+    printf("k=%d,n=%d, eps=%lf, alg=%d\n",args->K,args->n,args->epsilon,args->alg);
+
+    return 0;
 }
 
 static int trajRankComp(const void *a, const void *b) {
@@ -135,17 +264,31 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
     return buffer;
 }
 
-int main() {
+int main(int argc, char *argv[]) {
+    struct benchmarkArguments args;
+    handleArguments(argc,argv,&args);
+    printf("K=%d, dataset=%s, alg=%d, n=%d, epsilon=%lf",args.K, args.dataset, args.alg, args.n, args.epsilon);
+
     traj_t *trajectories;
     traj_t *queries;
-    int K = 10;
-    printf("%ld",sizeof(point_t));
+    int K = args.K*10;
     //Initial trajectory-count
     //TODO adjust traj_count when using lots of data, using low number for testing
     size_t trajCount = 2;
     size_t queryCount = 2;
-    char* trajFile = "/datadrive/Datasets/test-exports/geolife.csv";
-    char* queryFile = "/datadrive/Datasets/test-exports/geolife-queries100.csv";
+    char* datasetBaseDir = "/datadrive/Datasets/test-exports/";
+
+    //Size is length of basedir + maxlength of datasetName + 4 chars (.csv) + 1 nullterminator
+    char* trajFile = malloc((strlen(datasetBaseDir)+40+4+1)*sizeof(char));
+
+    //Size is length of basedir + maxlength of datasetName + sizeof additional chars ('queries100.csv) + 1 nullterminator
+    char* queryFile = malloc((strlen(datasetBaseDir)+40+strlen("-queries100.csv")+1)*sizeof(char));
+    if(trajFile == NULL || queryFile == NULL) {
+        perror("Failed to allocate memory for filenames");
+        exit(EXIT_FAILURE);
+    }
+    sprintf(trajFile,"%s%s%s",datasetBaseDir,args.dataset,".csv");
+    sprintf(queryFile,"%s%s%s",datasetBaseDir,args.dataset,"-queries100.csv");
 
     trajectories = malloc(trajCount*sizeof(traj_t));
     if(trajectories == NULL) {
@@ -167,8 +310,10 @@ int main() {
 
     trajectories = readCsv(&trajFile, trajectories, &trajCount);
     printf("Loaded trajectories\n");
+    free(trajFile);
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
+    free(queryFile);
     #ifdef _OPENMP
     #pragma omp parallel 
     #endif
@@ -187,7 +332,7 @@ int main() {
             printf("Computed all similarities for query %ld\n", i);
     
             sprintf(outputDir,"topKData/%ld",i);
-            saveResults(&buffer,10,outputDir);
+            saveResults(&buffer,args.K,outputDir);
 
             //Compression testing
 
