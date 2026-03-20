@@ -351,7 +351,54 @@ int main(int argc, char *argv[]) {
     #pragma omp parallel 
     #endif
     {
+        if(args.alg > 0) {
+            #ifdef _OPENMP
+            #pragma omp for
+            #endif
+            for(size_t i=0; i<trajCount; i++) {
+                traj_t temp = trajectories[i];
+                switch (args.alg) {
+                    case UNIFORM:
+                        compressUniform(&temp,args.n,&trajectories[i]);
+                        break;
+                    case DP:
+                        compressDP(&temp,args.epsilon,&trajectories[i]);
+                        break;
+                    case TDTR:
+                        compressTDTR(&temp, args.epsilon,&trajectories[i]);
+                        break;
+                    default:
+                        break;
+                }
+                //Free the original trajectory heap-space
+                free(temp.points);
+                temp.points = NULL;
+            }
 
+            #ifdef _OPENMP
+            #pragma omp for
+            #endif
+            for(size_t i=0; i<queryCount; i++) {
+                traj_t temp = queries[i];
+                switch (args.alg) {
+                    case UNIFORM:
+                        compressUniform(&temp,args.n,&queries[i]);
+                        break;
+                    case DP:
+                        compressDP(&temp,args.epsilon,&queries[i]);
+                        break;
+                    case TDTR:
+                        compressTDTR(&temp, args.epsilon,&queries[i]);
+                        break;
+                    default:
+                        break;
+                }
+                //Free the original trajectory heap-space
+                free(temp.points);
+                temp.points = NULL;
+            }
+            printf("Compressed all trajectories with alg=%d\n", args.alg);
+        }
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
         // char *compDir = "compressTest/";
         // size_t beforeSize = 0;

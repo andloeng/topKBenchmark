@@ -36,9 +36,11 @@ real_t sed(point_t p, point_t a1, point_t a2) {
 traj_t *compressUniform(traj_t *t, int n, traj_t *res) {
 
     res->traj = t->traj;
+    res->length = 0;
     //Initial capacity for point list, dynamically increased in loop
     int cap = 10;
-    res->points = realloc(res->points,sizeof(point_t)*cap);
+    res->points = malloc(sizeof(point_t)*cap);
+    // res->points = realloc(res->points,sizeof(point_t)*cap);
     if(res->points == NULL) {
         perror("Failed to allocate memory for trajectory compression");
         exit(EXIT_FAILURE);
