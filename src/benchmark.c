@@ -39,6 +39,7 @@ struct benchmarkArguments {
     int n;
     real_t epsilon;
     int prune;
+    char *outputDir;
 };
 
 static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
@@ -67,7 +68,8 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
         OPT_U_LONG = 1 << 5,
         OPT_DATASET_LONG = 1 << 6,
         OPT_K = 1 << 7,
-        OPT_PRUNE_LONG = 1 << 8
+        OPT_PRUNE_LONG = 1 << 8,
+        OPT_OUTPUT_LONG = 1 << 9
     };
     int c;
     int opts = 0;
@@ -85,6 +87,7 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
             {"tdtr", required_argument, 0, 3},
             {"dataset", required_argument,0,4},
             {"prune", no_argument,0,5},
+            {"output", required_argument,0,6},
             {0,0,0,0}
         };
         const char * optstring = "d:t:u:k:";
@@ -129,6 +132,12 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
                 opts |= OPT_PRUNE_LONG;
                 args->prune = 1;
                 break;
+            //Output long-argument
+            case 6:
+                opts |= OPT_OUTPUT_LONG;
+                if(optarg)
+                    args->outputDir = strdup(optarg);
+                break;
             case 'd':
                 opts |= OPT_D;
                 args->alg = DP;
@@ -161,6 +170,10 @@ int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
     //If dataset unspecified, default to geolife
     if(!(opts & OPT_DATASET_LONG)) {
         strncpy(args->dataset,"geolife",39);
+    }
+    //If output directory unspecified, default to topKData/
+    if(!(opts & OPT_OUTPUT_LONG)) {
+        args->outputDir = strdup("topKData/");
     }
     if(!(opts & OPT_K)) {
         fprintf(stderr, "%s: You must specifiy a value for K\n", argv[0]);
@@ -294,7 +307,7 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
 int main(int argc, char *argv[]) {
     struct benchmarkArguments args;
     handleArguments(argc,argv,&args);
-    printf("K=%d, dataset=%s, alg=%d, n=%d, epsilon=%lf",args.K, args.dataset, args.alg, args.n, args.epsilon);
+    printf("K=%d, dataset=%s, alg=%d, n=%d, epsilon=%lf, output=%s\n",args.K, args.dataset, args.alg, args.n, args.epsilon, args.outputDir);
 
     traj_t *trajectories;
     traj_t *queries;
@@ -403,68 +416,27 @@ int main(int argc, char *argv[]) {
         // char *compDir = "compressTest/";
         // size_t beforeSize = 0;
         // size_t afterSize = 0;
+        size_t outputLength = strlen(args.outputDir) + 10;
         #ifdef _OPENMP
         #pragma omp for
         #endif
         for(size_t i=0; i<queryCount; i++) {
-            char outputDir[sizeof("topKData/")+18];
+            char output[outputLength];
             buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer,args.prune);
             printf("Computed all similarities for query %ld\n", i);
     
-            sprintf(outputDir,"topKData/%ld",i);
-            saveResults(&buffer,args.K,outputDir);
-
-            //Compression testing
-
-            // traj_t init = {0,NULL,0};
-            // traj_t *comp = &init;
-            // char filename[80];
-            // // Make directory for query-separation
-            // sprintf(filename,"%s%ld",compDir,i);
-            // mkdir(filename,0755);
-
-            // //Save uncompressed
-            // sprintf(filename,"%s%ld/%ld.csv",compDir,i,i);
-            // saveTrajToCsv(&queries[i],filename);
-
-            //DP test
-            // real_t jMax = 0.002;
-            // real_t jStep = 0.00005;
-            // for(real_t j=jStep; j<jMax; j+=jStep) {
-            //     // printf("j=%lf\n",j);
-            //     comp = compressDP(&queries[i],j,comp);
-            //     sprintf(filename,"%s%ld/%lde=%lf.csv",compDir,i,i,j);
-            //     printf("i=%ld ,epsilon=%lf, dist=%lf\n",i,j,DTWDist(&queries[i],comp,50));
-            //     if(j>=jMax-jStep) {
-            //         beforeSize += (size_t)queries[i].length;
-            //         afterSize += (size_t)comp->length;
-            //     }
-            //     saveTrajToCsv(comp,filename);
-            //     free(comp->points);
-            //     comp->points=NULL;
-            //     comp->length=0;
-            // }
-
-            //Uniform test
-            // for(int n=2; n<20; n++) {
-            //     comp = compressUniform(&queries[i],n,comp);
-            //     sprintf(filename,"%s%ld/%ldn=%d.csv",compDir,i,i,n);
-            //    // printf("n=%d, dist=%lf\n",n,DTWDist(&queries[i],comp,50));
-            //     saveTrajToCsv(comp,filename);
-            //     free(comp->points);
-            //     comp->points=NULL;
-            //     comp->length=0;
-            // }
+            sprintf(output,"%s/%ld",args.outputDir,i);
+            saveResults(&buffer,args.K,output);
         }
-        // printf("bef=%ld, aft=%ld, Total compression ratio=%lf\n", beforeSize, afterSize,beforeSize/(real_t)afterSize);
         free(buffer);
     }
 
     //TODO Change queryCount to the actual number, using 1 for testing purposes
     // #pragma omp parallel for
-    printf("Overall prune-ratio: %lf",((real_t)overallPruned/(queryCount*trajCount)));
+    printf("Overall prune-ratio: %lf\n",((real_t)overallPruned/(queryCount*trajCount)));
 
     //Free the memory
+    free(args.outputDir);
     traj_t* toFree[] = {trajectories, queries};
     int lengths[] = {trajCount, queryCount};
     freeMemory(toFree, lengths, 2);
