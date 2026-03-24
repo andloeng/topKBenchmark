@@ -233,6 +233,27 @@ int saveQueryTimes(const traj_t *queries, const size_t length, const double *que
     return 0;
 }
 
+int saveBenchmarkInfo(const size_t trajCount, const size_t queryCount, const struct benchmarkArguments args, const real_t pruneRatio, const real_t totalTime, const real_t compressTime, const char *dirname) {
+
+    char filename[strlen(dirname)+20];
+    snprintf(filename,strlen(dirname)+19,"%s/info.txt",dirname);
+
+    FILE *output = fopen(filename, "w");
+    if(output == NULL) {
+        return 1;
+    }
+
+    fprintf(output,"args - dataset=%s, k=%d, epsilon=%lf, n=%d, alg=%d, output=%s, prune=%d\n",args.dataset,args.K,args.epsilon,args.n,args.alg,args.outputDir,args.prune);
+    fprintf(output,"trajCount=%ld\n",trajCount);
+    fprintf(output,"queryCount=%ld\n",queryCount);
+    fprintf(output,"pruneRatio=%lf\n",pruneRatio);
+    fprintf(output,"total runtime=%lf\n",totalTime);
+    fprintf(output,"compression runtime=%lf\n",compressTime);
+    
+    fclose(output);
+    return 0;
+}
+
 trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, int K, trajRank_t *buffer, int doPruning) {
     //Variable declaration
     real_t candDist;
@@ -324,6 +345,10 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
 
 int main(int argc, char *argv[]) {
     struct benchmarkArguments args;
+    struct timeval tStart, tEnd;
+    gettimeofday(&tStart, NULL);
+
+
     handleArguments(argc,argv,&args);
     printf("K=%d, dataset=%s, alg=%d, n=%d, epsilon=%lf, output=%s\n",args.K, args.dataset, args.alg, args.n, args.epsilon, args.outputDir);
 
@@ -379,12 +404,13 @@ int main(int argc, char *argv[]) {
     printf("Loaded query trajectories\n");
     free(queryFile);
 
-
+    struct timeval cStart, cEnd;
     double *queryTimes = malloc(queryCount*sizeof(double));
     if(queryTimes==NULL) {
         perror("Failed to allocate memory for querytimes array");
         exit(EXIT_FAILURE);
     }
+    gettimeofday(&cStart, NULL);
     #ifdef _OPENMP
     #pragma omp parallel 
     #endif
@@ -437,6 +463,8 @@ int main(int argc, char *argv[]) {
             }
             printf("Compressed all trajectories with alg=%d\n", args.alg);
         }
+        //It should not be a problem that multiple threads update cEnd, it still lives in master-stack, and ultimately the value stored will be when the last thread finishes
+        gettimeofday(&cEnd,NULL);
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
         // char *compDir = "compressTest/";
         // size_t beforeSize = 0;
@@ -464,7 +492,19 @@ int main(int argc, char *argv[]) {
         }
         free(buffer);
     }
+    real_t pruneRatio = (real_t)overallPruned/(queryCount*trajCount);
+    gettimeofday(&tEnd, NULL);
+
+    double totalTime, compressTime;
+
+    totalTime = (tEnd.tv_sec - tStart.tv_sec) * 1e6;
+    totalTime = (totalTime + (tEnd.tv_usec - tStart.tv_usec)) * 1e-6;
+
+    compressTime = (cEnd.tv_sec - cStart.tv_sec) * 1e6;
+    compressTime = (compressTime + (cEnd.tv_usec - cStart.tv_usec)) * 1e-6;
+
     saveQueryTimes(queries,queryCount,queryTimes,args.outputDir);
+    saveBenchmarkInfo(trajCount,queryCount,args,pruneRatio,totalTime,compressTime,args.outputDir);
 
     //TODO Change queryCount to the actual number, using 1 for testing purposes
     // #pragma omp parallel for
