@@ -6,6 +6,7 @@
 #include <time.h>
 #include <math.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <getopt.h>
 #include "topKBenchmark/trajtypes.h"
 #include "topKBenchmark/dtw.h"
@@ -214,6 +215,23 @@ static inline int pointSmallerThan(const point_t *a, const point_t *b) {
     return ((a->lat - b->lat) < 0) || ((a->lon - b->lon) < 0);
 }
 
+int saveQueryTimes(const traj_t *queries, const size_t length, const double *queryTimes, const char *dirname) {
+    char filename[strlen(dirname)+20];
+    snprintf(filename,strlen(dirname)+19,"%s/querytimes.csv",dirname);
+
+    FILE *output = fopen(filename, "w");
+    if(output == NULL) {
+        return 1;
+    }
+
+    fprintf(output,"index,traj,time\n");
+    for(size_t i=0; i<length; i++) {
+        fprintf(output,"%ld,%d,%lf\n",i,queries[i].traj,queryTimes[i]);
+    }
+    
+    fclose(output);
+    return 0;
+}
 
 trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, int K, trajRank_t *buffer, int doPruning) {
     //Variable declaration
@@ -360,6 +378,13 @@ int main(int argc, char *argv[]) {
     queries = readCsv(&queryFile, queries, &queryCount);
     printf("Loaded query trajectories\n");
     free(queryFile);
+
+
+    double *queryTimes = malloc(queryCount*sizeof(double));
+    if(queryTimes==NULL) {
+        perror("Failed to allocate memory for querytimes array");
+        exit(EXIT_FAILURE);
+    }
     #ifdef _OPENMP
     #pragma omp parallel 
     #endif
@@ -417,19 +442,29 @@ int main(int argc, char *argv[]) {
         // size_t beforeSize = 0;
         // size_t afterSize = 0;
         size_t outputLength = strlen(args.outputDir) + 10;
+        double timeTaken;
+        struct timeval start, end;
         #ifdef _OPENMP
         #pragma omp for
         #endif
         for(size_t i=0; i<queryCount; i++) {
+            gettimeofday(&start,NULL);
             char output[outputLength];
             buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer,args.prune);
-            printf("Computed all similarities for query %ld\n", i);
+            gettimeofday(&end,NULL);
+
+            timeTaken = (end.tv_sec - start.tv_sec) * 1e6;
+            timeTaken = (timeTaken + (end.tv_usec-start.tv_usec)) * 1e-6;
+            queryTimes[i] = timeTaken;
+
+            printf("Computed all similarities for query %ld, in %lf seconds\n", i, timeTaken);
     
             sprintf(output,"%s/%ld",args.outputDir,i);
             saveResults(&buffer,args.K,output);
         }
         free(buffer);
     }
+    saveQueryTimes(queries,queryCount,queryTimes,args.outputDir);
 
     //TODO Change queryCount to the actual number, using 1 for testing purposes
     // #pragma omp parallel for
@@ -437,6 +472,7 @@ int main(int argc, char *argv[]) {
 
     //Free the memory
     free(args.outputDir);
+    free(queryTimes);
     traj_t* toFree[] = {trajectories, queries};
     int lengths[] = {trajCount, queryCount};
     freeMemory(toFree, lengths, 2);
