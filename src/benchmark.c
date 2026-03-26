@@ -15,7 +15,6 @@
 #include "topKBenchmark/compressalgs.h"
 #include "topKBenchmark/trajmath.h"
 
-//For fun including openmp
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -26,9 +25,8 @@
 #define DTW(i,j) DTW[(i)*(m+1)+(j)]
 
 
-// real_t* DTW = NULL;
 
-//TODO remove
+//TODO remove?
 size_t overallPruned = 0;
 enum algorithm {
     UNIFORM=1, DP, TDTR
@@ -54,9 +52,6 @@ static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
         free(trajLists[i]);
         trajLists[i] = NULL;
     }
-    // if(DTW!=NULL) {
-    //     free(DTW);
-    // }
 }
 
 int handleArguments(int argc, char *argv[], struct benchmarkArguments *args) {
@@ -380,6 +375,7 @@ int main(int argc, char *argv[]) {
     sprintf(trajFile,"%s%s%s",datasetBaseDir,args.dataset,".csv");
     sprintf(queryFile,"%s%s%s",datasetBaseDir,args.dataset,"-queries100.csv");
 
+    //Allocate buffers
     trajectories = malloc(trajCount*sizeof(traj_t));
     if(trajectories == NULL) {
         perror("Failed to allocate memory for trajectories");
@@ -392,12 +388,7 @@ int main(int argc, char *argv[]) {
         exit(EXIT_FAILURE);
     }
 
-    // DTW = malloc(2500*2500*sizeof(real_t));
-    // if(DTW==NULL) {
-    //     perror("Failed to allocate memory for DTW matrix");
-    //     exit(EXIT_FAILURE);
-    // }
-
+    //Import data
     trajectories = readCsv(&trajFile, trajectories, &trajCount);
     printf("Loaded trajectories\n");
     free(trajFile);
@@ -414,6 +405,8 @@ int main(int argc, char *argv[]) {
     gettimeofday(&cStart, NULL);
     size_t totalOriginalSize = 0;
     size_t totalNewSize = 0;
+
+    //Compression loop
     #ifdef _OPENMP
     #pragma omp parallel 
     #endif
@@ -483,14 +476,14 @@ int main(int argc, char *argv[]) {
             }
         }
         //It should not be a problem that multiple threads update cEnd, it still lives in master-stack, and ultimately the value stored will be when the last thread finishes
+        
         gettimeofday(&cEnd,NULL);
         trajRank_t *buffer = malloc(K*sizeof(trajRank_t));
-        // char *compDir = "compressTest/";
-        // size_t beforeSize = 0;
-        // size_t afterSize = 0;
         size_t outputLength = strlen(args.outputDir) + 10;
         double timeTaken;
         struct timeval start, end;
+
+        //Main program loop
         #ifdef _OPENMP
         #pragma omp for
         #endif
@@ -511,12 +504,13 @@ int main(int argc, char *argv[]) {
         }
         free(buffer);
     }
+    //Calculate compression and pruning ratios
     real_t compressionRatio = totalOriginalSize / (real_t)totalNewSize;
     real_t pruneRatio = (real_t)overallPruned/(queryCount*trajCount);
     gettimeofday(&tEnd, NULL);
 
+    //Calculate runtimes
     double totalTime, compressTime;
-
     totalTime = (tEnd.tv_sec - tStart.tv_sec) * 1e6;
     totalTime = (totalTime + (tEnd.tv_usec - tStart.tv_usec)) * 1e-6;
 
