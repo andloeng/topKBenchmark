@@ -283,7 +283,6 @@ trajRank_t *topKSearch(traj_t *trajectories, size_t trajCount, traj_t *query, in
             // printf("traj=%d, dtw=%lf\n",trajectories[j].traj, DTWDist(&trajectories[j], &queries[0],50));
     
             //Check current candidate with Keogh
-            //TODO Uncommend Keogh, commented for testing
             candDist = LB_Keogh(query, &trajectories[j], U, L);
             if(candDist > currMax) { pruned++;continue; }
     
