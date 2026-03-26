@@ -233,7 +233,7 @@ int saveQueryTimes(const traj_t *queries, const size_t length, const double *que
     return 0;
 }
 
-int saveBenchmarkInfo(const size_t trajCount, const size_t queryCount, const struct benchmarkArguments args, const real_t pruneRatio, const real_t totalTime, const real_t compressTime, const char *dirname) {
+int saveBenchmarkInfo(const size_t trajCount, const size_t queryCount, const struct benchmarkArguments args, const real_t pruneRatio, const real_t totalTime, const real_t compressTime, const real_t compressRatio, const char *dirname) {
 
     char filename[strlen(dirname)+20];
     snprintf(filename,strlen(dirname)+19,"%s/info.txt",dirname);
@@ -249,6 +249,7 @@ int saveBenchmarkInfo(const size_t trajCount, const size_t queryCount, const str
     fprintf(output,"pruneRatio=%lf\n",pruneRatio);
     fprintf(output,"total runtime=%lf\n",totalTime);
     fprintf(output,"compression runtime=%lf\n",compressTime);
+    fprintf(output,"compression ratio=%lf\n",compressRatio);
     
     fclose(output);
     return 0;
@@ -411,10 +412,14 @@ int main(int argc, char *argv[]) {
         exit(EXIT_FAILURE);
     }
     gettimeofday(&cStart, NULL);
+    size_t totalOriginalSize = 0;
+    size_t totalNewSize = 0;
     #ifdef _OPENMP
     #pragma omp parallel 
     #endif
     {
+        size_t oldSize = 0;
+        size_t newSize = 0;
         if(args.alg > 0) {
             #ifdef _OPENMP
             #pragma omp for
@@ -434,6 +439,8 @@ int main(int argc, char *argv[]) {
                     default:
                         break;
                 }
+                oldSize += temp.length;
+                newSize += trajectories[i].length;
                 //Free the original trajectory heap-space
                 free(temp.points);
                 temp.points = NULL;
@@ -461,7 +468,19 @@ int main(int argc, char *argv[]) {
                 free(temp.points);
                 temp.points = NULL;
             }
-            printf("Compressed all trajectories with alg=%d\n", args.alg);
+            #ifdef _OPENMP
+            #pragma omp critical
+            #endif
+            {
+                totalOriginalSize += oldSize;
+                totalNewSize += newSize;
+            }
+            #ifdef _OPENMP
+            #pragma omp single
+            #endif
+            {
+                printf("Compressed all trajectories with alg=%d\n", args.alg);
+            }
         }
         //It should not be a problem that multiple threads update cEnd, it still lives in master-stack, and ultimately the value stored will be when the last thread finishes
         gettimeofday(&cEnd,NULL);
@@ -480,18 +499,19 @@ int main(int argc, char *argv[]) {
             char output[outputLength];
             buffer = topKSearch(trajectories,trajCount,&queries[i],K,buffer,args.prune);
             gettimeofday(&end,NULL);
-
+            
             timeTaken = (end.tv_sec - start.tv_sec) * 1e6;
             timeTaken = (timeTaken + (end.tv_usec-start.tv_usec)) * 1e-6;
             queryTimes[i] = timeTaken;
-
+            
             printf("Computed all similarities for query %ld, in %lf seconds\n", i, timeTaken);
-    
+            
             sprintf(output,"%s/%ld",args.outputDir,i);
             saveResults(&buffer,args.K,output);
         }
         free(buffer);
     }
+    real_t compressionRatio = totalOriginalSize / (real_t)totalNewSize;
     real_t pruneRatio = (real_t)overallPruned/(queryCount*trajCount);
     gettimeofday(&tEnd, NULL);
 
@@ -504,7 +524,7 @@ int main(int argc, char *argv[]) {
     compressTime = (compressTime + (cEnd.tv_usec - cStart.tv_usec)) * 1e-6;
 
     saveQueryTimes(queries,queryCount,queryTimes,args.outputDir);
-    saveBenchmarkInfo(trajCount,queryCount,args,pruneRatio,totalTime,compressTime,args.outputDir);
+    saveBenchmarkInfo(trajCount,queryCount,args,pruneRatio,totalTime,compressTime,compressionRatio,args.outputDir);
 
     //TODO Change queryCount to the actual number, using 1 for testing purposes
     // #pragma omp parallel for
