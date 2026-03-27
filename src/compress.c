@@ -135,8 +135,12 @@ int main(int argc, char *argv[]) {
         }
         printf("\n");
     }
-    printf("dataset=%s\n",datasetName);
-    printf("n=%d, eps=%lf, alg=%d\n",n,epsilon,alg);
+    if(n==1 || epsilon == 0.0) {
+        printf("%lf\n",(real_t)0.0);
+        exit(EXIT_SUCCESS);
+    }
+    // printf("dataset=%s\n",datasetName);
+    // printf("n=%d, eps=%lf, alg=%d\n",n,epsilon,alg);
     traj_t *trajectories;
     traj_t *queries;
 
@@ -165,12 +169,12 @@ int main(int argc, char *argv[]) {
         exit(EXIT_FAILURE);
     }
     trajectories = readCsv(&trajFile, trajectories, &trajCount);
-    printf("Loaded trajectories\n");
+    // printf("Loaded trajectories\n");
     free(trajFile);
     queries = readCsv(&queryFile, queries, &queryCount);
-    printf("Loaded query trajectories\n");
+    // printf("Loaded query trajectories\n");
 
-    printTraj(&trajectories[0]);
+    // printTraj(&trajectories[0]);
 
     traj_t *globalbuffer = malloc(sizeof(traj_t)*trajCount);
     if(globalbuffer==NULL) {
@@ -248,8 +252,9 @@ int main(int argc, char *argv[]) {
         }
 
     }
-    printf("bef=%ld, aft=%ld, Total compression ratio=%lf\n", beforeSize, afterSize,beforeSize/(real_t)afterSize);
-    // goto END_PROGRAM;
+    printf("%lf\n",beforeSize/(real_t)afterSize);
+    // printf("bef=%ld, aft=%ld, Total compression ratio=%lf\n", beforeSize, afterSize,beforeSize/(real_t)afterSize);
+    goto END_PROGRAM;
     size_t start = (size_t)(rand() % (trajCount));
     size_t end = start+100;
     char *compDir = "compressTest/";
@@ -274,7 +279,7 @@ int main(int argc, char *argv[]) {
                 trajectories[i].length/(real_t)globalbuffer[i].length); //compression-ratio
     }
 
-    // END_PROGRAM:
+    END_PROGRAM:
     traj_t* toFree[] = {trajectories, queries,globalbuffer};
     int lengths[] = {trajCount, queryCount,trajCount};
     freeMemory(toFree,lengths,3);
