@@ -21,11 +21,13 @@ total_rankings = 0
 base = list()
 new = list()
 for item in listdir(args.baseline):
+    #Skip iteration if the item is not a query-directory
+    if(not isdir(f"{args.baseline}/{item}")):
+        continue
     df = pd.read_csv(f"{args.baseline}/{item}/ranks.csv", sep=",",header=None, usecols=[0], names=["traj"])
     base = list(df["traj"])
     df = pd.read_csv(f"{args.dir}/{item}/ranks.csv", sep=",",header=None, usecols=[0], names=["traj"])
     new = list(df["traj"])
     total_rank += accuracy(base,new,len(base))
     total_rankings += 1
-
 print("Total accuracy",total_rank/total_rankings)
