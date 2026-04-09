@@ -16,6 +16,16 @@ enum algorithm {
     UNIFORM=1, DP, TDTR
 };
 
+struct limit {
+    int min;
+    int max;
+};
+
+struct range {
+    real_t min;
+    real_t max;
+};
+
 static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
     //Loop through all given arrays
     for(int i=0; i<num; i++) {
@@ -32,6 +42,116 @@ static void freeMemory( traj_t** trajLists, int lengths[], int num ) {
     // }
 }
 
+static real_t findParameter( traj_t* trajectories, size_t trajCount,enum algorithm alg, struct range bounds, int factor ) {
+    size_t beforeSize;
+    size_t afterSize;
+    real_t achievedFactor;
+    real_t margin = 0.005;
+    real_t eps = (bounds.max + bounds.min)/2;
+    // printf("eps=%lf, bounds=%lf,%lf\n",eps,bounds.min,bounds.max);
+    switch (alg) {
+    case DP:
+        #ifdef _OPENMP
+        #pragma omp parallel
+        #endif
+        {
+            traj_t temp = {0,NULL,0};
+            size_t localBefore = 0;
+            size_t localAfter = 0;
+            #ifdef _OPENMP
+            #pragma omp for
+            #endif
+            for(size_t i=0; i<trajCount; i++) {
+                compressDP(&trajectories[i],eps,&temp);
+                localBefore += trajectories[i].length;
+                localAfter += temp.length;
+
+                temp.length = 0;
+                free(temp.points);
+                temp.points = NULL;
+                temp.traj = 0;
+            }
+
+            #ifdef _OPENMP
+            #pragma omp critical
+            #endif
+            {
+                beforeSize += localBefore;
+                afterSize += localAfter;
+            }
+        }
+        achievedFactor = beforeSize / (real_t)afterSize;
+        if(fabs(achievedFactor-factor) <= margin) {
+            return eps;
+        }
+        else if(achievedFactor > factor) {
+            struct range newBounds = {bounds.min,eps};
+            return findParameter(trajectories,trajCount,alg,newBounds,factor);
+        }
+        else if(achievedFactor < factor) {
+            struct range newBounds = {eps,bounds.max};
+            return findParameter(trajectories,trajCount,alg,newBounds,factor);
+        }
+        else {
+            return -1.0;
+        }
+        break;
+    case TDTR:
+        #ifdef _OPENMP
+        #pragma omp parallel
+        #endif
+        {
+            traj_t temp = {0,NULL,0};
+            size_t localBefore = 0;
+            size_t localAfter = 0;
+            #ifdef _OPENMP
+            #pragma omp for
+            #endif
+            for(size_t i=0; i<trajCount; i++) {
+                compressTDTR(&trajectories[i],eps,&temp);
+                localBefore += trajectories[i].length;
+                localAfter += temp.length;
+
+
+                temp.length = 0;
+                free(temp.points);
+                temp.points = NULL;
+                temp.traj = 0;
+            }
+
+            #ifdef _OPENMP
+            #pragma omp critical
+            #endif
+            {
+                beforeSize += localBefore;
+                afterSize += localAfter;
+            }
+        }
+        achievedFactor = beforeSize / (real_t)afterSize;
+        if(fabs(achievedFactor-factor) <= margin) {
+            return eps;
+        }
+        else if(achievedFactor > factor) {
+            struct range newBounds = {bounds.min,eps};
+            return findParameter(trajectories,trajCount,alg,newBounds,factor);
+        }
+        else if(achievedFactor < factor) {
+            struct range newBounds = {eps,bounds.max};
+            return findParameter(trajectories,trajCount,alg,newBounds,factor);
+        }
+        else {
+            return -1.0;
+        }
+        break;
+    case UNIFORM:
+        return (real_t)factor;
+        break;
+    default:
+        return -1.0;
+        break;
+    }
+}
+
 int main(int argc, char *argv[]) {
     enum opt_flags {
         OPT_D = 1 << 0,
@@ -40,15 +160,22 @@ int main(int argc, char *argv[]) {
         OPT_T_LONG = 1 << 3,
         OPT_U = 1 << 4,
         OPT_U_LONG = 1 << 5,
-        OPT_DATASET_LONG = 1 << 6
+        OPT_DATASET_LONG = 1 << 6,
+        OPT_FIND_PARAM_LONG = 1 << 7,
+        OPT_FIND_PARAM_UPPER = 1 << 8,
+        OPT_FIND_PARAM_LOWER = 1 << 9,
+        OPT_VERBOSE = 1 << 10
     };
     int c;
     int opts = 0;
     int exclusive_opts = OPT_D | OPT_T | OPT_U | OPT_D_LONG | OPT_T_LONG | OPT_U_LONG;
-    real_t epsilon = 0;
+    real_t epsilon = -1;
     int n = 0;
     enum algorithm alg = 0;
     char datasetName[40];
+    enum algorithm findParamAlg = 0;
+    struct limit paramRange = {2,20};
+    int verbose = 0;
 
     while(1) {
         int option_index = 0;
@@ -57,9 +184,10 @@ int main(int argc, char *argv[]) {
             {"dp", required_argument, 0, 2},
             {"tdtr", required_argument, 0, 3},
             {"dataset", required_argument,0,4},
+            {"find",required_argument,0,5},
             {0,0,0,0}
         };
-        const char * optstring = "d:t:u:";
+        const char * optstring = "d:t:u:l:L:v";
         c = getopt_long(argc,argv,optstring,long_options,&option_index);
 
         if(c == -1){
@@ -96,6 +224,20 @@ int main(int argc, char *argv[]) {
                 if(optarg)
                     strncpy(datasetName,optarg,39);
                 break;
+            //Parameter find long-argument
+            case 5:
+                opts |= OPT_FIND_PARAM_LONG;
+                if(strcmp(optarg,"dp") == 0)
+                    findParamAlg = DP;
+                else if (strcmp(optarg,"tdtr") == 0)
+                    findParamAlg = TDTR;
+                else if (strcmp(optarg,"uniform") == 0)
+                    findParamAlg = UNIFORM;
+                else {
+                    fprintf(stderr,"%s: Unknown algorithm for parameter finding \"%s\"",argv[0],optarg);
+                    exit(EXIT_FAILURE);
+                }
+                break;
             case 'd':
                 opts |= OPT_D;
                 alg = DP;
@@ -114,6 +256,28 @@ int main(int argc, char *argv[]) {
                 if(optarg)
                     n = atoi(optarg);
                 break;
+            case 'l':
+                opts |= OPT_FIND_PARAM_LOWER;
+                if(optarg)
+                    paramRange.min = atoi(optarg);
+                else {
+                    fprintf(stderr,"%s: Option \"-l\" requires exactly one argument",argv[0]);
+                    exit(EXIT_FAILURE);
+                }
+                break;
+            case 'L':
+                opts |= OPT_FIND_PARAM_UPPER;
+                if(optarg)
+                    paramRange.max = atoi(optarg);
+                else {
+                    fprintf(stderr,"%s: Option \"-L\" requires exactly one argument",argv[0]);
+                    exit(EXIT_FAILURE);
+                }
+                break;
+            case 'v':
+                opts |= OPT_VERBOSE;
+                verbose = 1;
+                break;
             case '?':
                 break;
             default:
@@ -124,7 +288,8 @@ int main(int argc, char *argv[]) {
     if(!(opts & OPT_DATASET_LONG)) {
         strncpy(datasetName,"geolife",39);
     }
-    if(__builtin_popcount(opts & exclusive_opts) != 1) {
+    //Need to specify exacly one algorithm with argument, unless the findparam argument is set
+    if(__builtin_popcount(opts & exclusive_opts) != 1 && !(opts & OPT_FIND_PARAM_LONG)) {
         fprintf(stderr, "%s: You must specifiy exactly one of -d, -t, -u, --dp, --tdtr, or --uniform\n",argv[0]);
         exit(EXIT_FAILURE);
     }
@@ -169,18 +334,43 @@ int main(int argc, char *argv[]) {
         exit(EXIT_FAILURE);
     }
     trajectories = readCsv(&trajFile, trajectories, &trajCount);
-    // printf("Loaded trajectories\n");
+    if(verbose)
+        printf("Loaded trajectories\n");
     free(trajFile);
     queries = readCsv(&queryFile, queries, &queryCount);
-    // printf("Loaded query trajectories\n");
+    if(verbose)
+        printf("Loaded query trajectories\n");
 
     // printTraj(&trajectories[0]);
-
     traj_t *globalbuffer = malloc(sizeof(traj_t)*trajCount);
     if(globalbuffer==NULL) {
         perror("Failed to allocate buffer for compression");
         exit(EXIT_FAILURE);
     }
+    
+    //Skips the ordinary compression + calculation if the program is supposed to find parameters instead
+    if(opts & OPT_FIND_PARAM_LONG) {
+        int numberOfFactors = (paramRange.max - paramRange.min)/2 + 1;
+        int *factors = malloc(numberOfFactors * sizeof(int));
+        real_t *params = malloc(numberOfFactors * sizeof(real_t));
+        if(factors == NULL || params == NULL) {
+            perror("Failed to allocate memory for parameter storage");
+            exit(EXIT_FAILURE);
+        }
+        for(int i=0; i<numberOfFactors; i++) {
+            factors[i] = paramRange.min + 2*i;
+            struct range searchBounds = {0.0,20.0};
+            params[i] = findParameter(trajectories,trajCount,findParamAlg,searchBounds,factors[i]);
+            if(verbose)
+                printf("Found param for factor %d\n",factors[i]);
+        }
+        printf("Factor, Param\n");
+        for(int i=0; i<numberOfFactors; i++) {
+            printf("%d, %.17e\n",factors[i],params[i]);
+        }
+        goto SKIP_NORMAL_COMPRESSION;
+    }
+
     size_t beforeSize = 0;
     size_t afterSize = 0;
     #ifdef _OPENMP
@@ -253,6 +443,7 @@ int main(int argc, char *argv[]) {
 
     }
     printf("%lf\n",beforeSize/(real_t)afterSize);
+    SKIP_NORMAL_COMPRESSION:
     // printf("bef=%ld, aft=%ld, Total compression ratio=%lf\n", beforeSize, afterSize,beforeSize/(real_t)afterSize);
     goto END_PROGRAM;
     size_t start = (size_t)(rand() % (trajCount));
