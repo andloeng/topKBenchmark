@@ -1,4 +1,4 @@
-*.csv
+/*.csv
 asan
 benchmark
 test
@@ -6,9 +6,11 @@ no_alias
 parallel
 *.txt
 compressTest/
+prunedRanks/
 nonPrunedRanks/
 nonPrunedRanks-old/
 pruned/
+pruned-old/
 temp/
 topKData/
 bin/

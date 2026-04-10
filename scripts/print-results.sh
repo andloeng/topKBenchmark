@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-
+script_dir=$(dirname "$(readlink -f "$0")")
 base_dir="/datadrive/Datasets/benchmark-output"
 echo "$1"
 echo "DP"
@@ -11,7 +11,7 @@ for item in $dp_items; do
         num=$(basename $item)
         num=${num%"x"}
         echo -n "$num, "
-        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/" -m
+        "$script_dir/rank_accuracy.py" "$base_dir/"$1"/baseline" "$item/" -m
     fi
 done;
 echo "--------"
@@ -23,7 +23,7 @@ for item in $tdtr_items; do
         num=$(basename $item)
         num=${num%"x"}
         echo -n "$num, "
-        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/" -m
+        "$script_dir/rank_accuracy.py" "$base_dir/"$1"/baseline" "$item/" -m
     fi
 done;
 echo "--------"
@@ -35,7 +35,7 @@ for item in $uniform_items; do
         num=$(basename $item)
         num=${num%"x"}
         echo -n "$num, "
-        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/" -m
+        "$script_dir/rank_accuracy.py" "$base_dir/"$1"/baseline" "$item/" -m
     fi
 done;
 echo "--------"
