@@ -3,29 +3,39 @@
 base_dir="/datadrive/Datasets/benchmark-output"
 echo "$1"
 echo "DP"
-for item in $base_dir/"$1"/DP/*; do
+dp_items=$(printf "%s\n" $base_dir/"$1"/DP/* | sort -V)
+
+echo "Factor, Accuracy"
+for item in $dp_items; do
     if [ -d "$item" ]; then
         num=$(basename $item)
-        echo -n "$num - "
-        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/"
+        num=${num%"x"}
+        echo -n "$num, "
+        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/" -m
     fi
 done;
 echo "--------"
 echo "TDTR"
-for item in $base_dir/"$1"/TDTR/*; do
+echo "Factor, Accuracy"
+tdtr_items=$(printf "%s\n" $base_dir/"$1"/TDTR/* | sort -V)
+for item in $tdtr_items; do
     if [ -d "$item" ]; then
         num=$(basename $item)
-        echo -n "$num - "
-        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/"
+        num=${num%"x"}
+        echo -n "$num, "
+        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/" -m
     fi
 done;
 echo "--------"
 echo "Uniform"
-for item in $base_dir/"$1"/Uniform/*; do
+echo "Factor, Accuracy"
+uniform_items=$(printf "%s\n" $base_dir/"$1"/Uniform/* | sort -V)
+for item in $uniform_items; do
     if [ -d "$item" ]; then
         num=$(basename $item)
-        echo -n "$num - "
-        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/"
+        num=${num%"x"}
+        echo -n "$num, "
+        ./rank_accuracy.py "$base_dir/"$1"/baseline" "$item/" -m
     fi
 done;
 echo "--------"

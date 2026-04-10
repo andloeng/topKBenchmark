@@ -12,6 +12,7 @@ def accuracy(result1: list, result2: list, length: int):
 parser = argparse.ArgumentParser(description="Calculate retrieval accuracy")
 parser.add_argument("baseline", help="Directory containing baseline ranking")
 parser.add_argument("dir",help="Directory containing the new rankings")
+parser.add_argument("-m",action="store_true",help="Machine-readable (only output the number and nothing else)")
 
 args = parser.parse_args()
 
@@ -30,4 +31,7 @@ for item in listdir(args.baseline):
     new = list(df["traj"])
     total_rank += accuracy(base,new,len(base))
     total_rankings += 1
-print("Total accuracy",total_rank/total_rankings)
+if(args.m):
+    print(total_rank/total_rankings)
+else:
+    print("Total accuracy",total_rank/total_rankings)
