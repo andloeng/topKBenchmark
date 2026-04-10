@@ -366,7 +366,8 @@ int main(int argc, char *argv[]) {
         }
         printf("Factor, Param\n");
         for(int i=0; i<numberOfFactors; i++) {
-            printf("%d, %.17e\n",factors[i],params[i]);
+            if(findParamAlg==UNIFORM) printf("%d, %d\n",factors[i],(int)params[i]);
+            else printf("%d, %.17e\n",factors[i],params[i]);
         }
         goto SKIP_NORMAL_COMPRESSION;
     }
