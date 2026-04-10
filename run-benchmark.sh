@@ -93,23 +93,23 @@ Uniform=( $(cut -d ',' -f2 ""$param_path"/"$dataset"_Uniform.csv" | tail -n +2) 
 Uniform_factors=( $(cut -d ',' -f1 ""$param_path"/"$dataset"_Uniform.csv" | tail -n +2) )
 output+="/$dataset/"
 
-# for i in "${!DP[@]}";
-# do
-#     eps="${DP[$i]}"
-#     datadir="$output/DP/${DP_factors[$i]}x"
-#     mkdir -p "$datadir" && bin/parallel --dataset "$dataset" --prune -k 10 --dp "$eps" --output "$datadir" > "$output/DP/${DP_factors[$i]}x.txt"
-#     echo "Completed DP for ${DP_factors[$i]}x"
-# done
-# echo "Completed run for DP"
+for i in "${!DP[@]}";
+do
+    eps="${DP[$i]}"
+    datadir="$output/DP/${DP_factors[$i]}x"
+    mkdir -p "$datadir" && bin/parallel --dataset "$dataset" --prune -k 10 --dp "$eps" --output "$datadir" > "$output/DP/${DP_factors[$i]}x.txt"
+    echo "Completed DP for ${DP_factors[$i]}x"
+done
+echo "Completed run for DP"
 
-# for i in "${!TDTR[@]}";
-# do
-#     eps="${TDTR[$i]}"
-#     datadir="$output/TDTR/${TDTR_factors[$i]}x"
-#     mkdir -p "$datadir" && bin/parallel --dataset "$dataset" --prune -k 10 --tdtr "$eps" --output "$datadir" > "$output/TDTR/${TDTR_factors[$i]}x.txt"
-#     echo "Completed TDTR for ${TDTR_factors[$i]}x"
-# done
-# echo "Completed run for TDTR"
+for i in "${!TDTR[@]}";
+do
+    eps="${TDTR[$i]}"
+    datadir="$output/TDTR/${TDTR_factors[$i]}x"
+    mkdir -p "$datadir" && bin/parallel --dataset "$dataset" --prune -k 10 --tdtr "$eps" --output "$datadir" > "$output/TDTR/${TDTR_factors[$i]}x.txt"
+    echo "Completed TDTR for ${TDTR_factors[$i]}x"
+done
+echo "Completed run for TDTR"
 
 for i in "${!Uniform[@]}";
 do

@@ -3,7 +3,7 @@ script_dir=$(dirname "$(readlink -f "$0")")
 base_dir="/datadrive/Datasets/benchmark-output"
 echo "$1"
 echo "DP"
-dp_items=$(printf "%s\n" /tmp/test/"$1"/DP/* | sort -V)
+dp_items=$(printf "%s\n" $base_dir/"$1"/DP/* | sort -V)
 
 echo "Factor, Accuracy"
 for item in $dp_items; do
@@ -17,7 +17,7 @@ done;
 echo "--------"
 echo "TDTR"
 echo "Factor, Accuracy"
-tdtr_items=$(printf "%s\n" /tmp/test/"$1"/TDTR/* | sort -V)
+tdtr_items=$(printf "%s\n" $base_dir/"$1"/TDTR/* | sort -V)
 for item in $tdtr_items; do
     if [ -d "$item" ]; then
         num=$(basename $item)
@@ -29,7 +29,7 @@ done;
 echo "--------"
 echo "Uniform"
 echo "Factor, Accuracy"
-uniform_items=$(printf "%s\n" /tmp/test/"$1"/Uniform/* | sort -V)
+uniform_items=$(printf "%s\n" $base_dir/"$1"/Uniform/* | sort -V)
 for item in $uniform_items; do
     if [ -d "$item" ]; then
         num=$(basename $item)
