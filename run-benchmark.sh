@@ -38,7 +38,7 @@ if [ ! -d "$output" ]; then
 fi
 
 #Check if dataset matches pre-defined values
-for item in $datasets; do
+for item in ${datasets[@]}; do
     if [ "$item" = "$1" ]; then
         dataset=$1
         break;
