@@ -14,6 +14,8 @@ args = parser.parse_args()
 
 for _,_,files in walk(args.directory):
     for idx,f in enumerate(files):
+        if(f=="ranks.csv"):
+            continue
         if(args.multi):
             plt.figure(idx)
         df = pd.read_csv(args.directory+"/"+f,sep=",")
